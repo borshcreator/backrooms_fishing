@@ -1,0 +1,138 @@
+// Сервер «Тихой воды»: отдаёт страницу и пересылает состояние игроков по WebSocket.
+// Без зависимостей, нужен только Node.js 18+. Запуск: node server.js
+'use strict';
+const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const MAX_PLAYERS = 8;   // в одной комнате
+const MAX_ROOMS = 20;
+const TICK = 1000 / 15;  // рассылок в секунду
+const MAX_MSG = 2048;    // байт в одном сообщении от игрока
+
+/* ---------- страница ---------- */
+const page = fs.readFileSync(path.join(__dirname, 'index.html')), pageGz = zlib.gzipSync(page);
+const server = http.createServer((req, res) => {
+  const url = req.url.split('?')[0];
+  if (url === '/' || url === '/index.html') {
+    const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
+    res.end(gz ? pageGz : page);
+  } else if (url === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); }
+  else { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found'); }
+});
+
+/* ---------- WebSocket (RFC 6455, короткие текстовые сообщения) ---------- */
+function frame(op, data) {
+  const n = data.length; let h;
+  if (n < 126) h = Buffer.from([0x80 | op, n]);
+  else if (n < 65536) { h = Buffer.alloc(4); h[0] = 0x80 | op; h[1] = 126; h.writeUInt16BE(n, 2); }
+  else { h = Buffer.alloc(10); h[0] = 0x80 | op; h[1] = 127; h.writeBigUInt64BE(BigInt(n), 2); }
+  return Buffer.concat([h, data]);
+}
+const text = obj => frame(1, Buffer.from(JSON.stringify(obj)));
+const write = (p, buf) => { if (p.sock.writable && p.sock.writableLength < 65536) p.sock.write(buf); };
+
+server.on('upgrade', (req, sock, head) => {
+  const key = req.headers['sec-websocket-key'];
+  if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') return sock.destroy();
+  const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
+  sock.setNoDelay(true); sock.setTimeout(0);
+  const p = { sock, id: 0, room: null, slot: 0, name: '', s: null, alive: true, n: 0, t0: Date.now() };
+  conns.add(p);
+  let buf = Buffer.alloc(0);
+  const onData = d => {
+    buf = buf.length ? Buffer.concat([buf, d]) : d;
+    while (buf.length >= 2) {
+      const op = buf[0] & 15, fin = buf[0] & 128, masked = buf[1] & 128; let n = buf[1] & 127, o = 2;
+      if (!fin || !masked || n === 127) return sock.destroy();
+      if (n === 126) { if (buf.length < 4) return; n = buf.readUInt16BE(2); o = 4; }
+      if (n > MAX_MSG) return sock.destroy();
+      if (buf.length < o + 4 + n) return;
+      const m = buf.subarray(o, o + 4), body = Buffer.from(buf.subarray(o + 4, o + 4 + n));
+      for (let i = 0; i < n; i++) body[i] ^= m[i & 3];
+      buf = buf.subarray(o + 4 + n);
+      p.alive = true;
+      if (op === 8) { sock.end(frame(8, Buffer.alloc(0))); return; }
+      if (op === 9) write(p, frame(10, body));
+      if (op === 1) {
+        const now = Date.now(); if (now - p.t0 > 1000) { p.t0 = now; p.n = 0; }
+        if (++p.n > 60) continue; // лишнее просто отбрасываем
+        let j; try { j = JSON.parse(body.toString()); } catch (e) { continue; }
+        if (j && typeof j === 'object') message(p, j);
+      }
+    }
+  };
+  sock.on('data', onData);
+  sock.on('error', () => sock.destroy());
+  sock.on('close', () => { conns.delete(p); leave(p); });
+  if (head && head.length) onData(head);
+});
+
+/* ---------- комнаты ---------- */
+const conns = new Set(), rooms = new Map(); let nextId = 1;
+const clean = (v, n, d) => (typeof v === 'string' ? v : '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, n) || d;
+const send = (room, obj, but) => { const b = text(obj); for (const q of room.players) if (q !== but) write(q, b); };
+const names = room => send(room, { t: 'n', p: [...room.players].map(q => [q.id, q.slot, q.name]) });
+
+function message(p, j) {
+  if (j.t === 'hi' && !p.room) {
+    const key = clean(j.r, 24, 'main'); let room = rooms.get(key);
+    if (!room) { if (rooms.size >= MAX_ROOMS) { write(p, text({ t: 'full' })); return; } room = { key, players: new Set(), fish: makeFish(), k: 0 }; rooms.set(key, room); }
+    if (room.players.size >= MAX_PLAYERS) { write(p, text({ t: 'full' })); return; }
+    const used = new Set([...room.players].map(q => q.slot)); while (used.has(p.slot)) p.slot++;
+    p.id = nextId++; p.name = clean(j.n, 16, 'Рыбак ' + (p.slot + 1)); p.room = room; room.players.add(p);
+    write(p, text({ t: 'me', id: p.id, slot: p.slot })); names(room);
+    console.log(`+ игрок ${p.id}, комната "${key}", всего ${room.players.size}`);
+  }
+  if (!p.room) return;
+  // s: x y z yaw pitch режим bx by bz натяжение рыба доКлёва
+  if (j.t === 's' && Array.isArray(j.s) && j.s.length === 12 && j.s.every(Number.isFinite)) p.s = j.s.map(v => Math.round(Math.max(-1000, Math.min(1000, v)) * 100) / 100);
+  if (j.t === 'c' && Number.isInteger(j.f) && j.f >= 0 && j.f < 12 && Number.isFinite(j.w)) send(p.room, { t: 'c', id: p.id, f: j.f, w: Math.max(0, Math.min(100, j.w)) }, p);
+  if (j.t === 'd' && Date.now() - (p.room.dark || 0) > 9000) { p.room.dark = Date.now(); send(p.room, { t: 'd', id: p.id }, p); }
+}
+function leave(p) {
+  const r = p.room; if (!r) return; p.room = null; r.players.delete(p);
+  console.log(`- игрок ${p.id}, осталось ${r.players.size}`);
+  if (r.players.size) names(r); else rooms.delete(r.key);
+}
+
+/* ---------- общие рыбы ---------- */
+const POOL = [
+  (x, z) => Math.abs(x) < 7.7 && Math.abs(z) < 10.7,
+  (x, z) => Math.hypot(x, z + 40) < 6.7,
+  (x, z) => Math.abs(x - 38) < 1.8 && Math.abs(z) < 1.8];
+const C = [[0, 0, 5, 9], [0, -40, 4, 4], [38, 0, 1, 1]], rnd = (a, b) => a + Math.random() * (b - a);
+const makeFish = () => C.map(c => Array.from({ length: 5 }, () => ({ x: c[0] + rnd(-c[2], c[2]), z: c[1] + rnd(-c[3], c[3]), a: rnd(0, 6.28), to: 0, s: rnd(.35, .7) })));
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+function swim(room, dt) {
+  const lead = new Map();
+  for (const p of room.players) { const s = p.s; if (!s || s[5] < 4 || s[5] > 6) { p.lead = null; continue; }
+    const z = POOL.findIndex(f => f(s[6], s[8])); if (z < 0) continue;
+    if (!p.lead || lead.has(p.lead) || !room.fish[z].includes(p.lead)) p.lead = room.fish[z].filter(q => !lead.has(q)).sort((a, b) => Math.hypot(a.x - s[6], a.z - s[8]) - Math.hypot(b.x - s[6], b.z - s[8]))[0] || null;
+    if (p.lead) lead.set(p.lead, s); }
+  room.fish.forEach((L, z) => L.forEach(q => {
+    const s = lead.get(q); let sp = q.s;
+    if (s) { const d = Math.hypot(s[6] - q.x, s[8] - q.z); q.to = Math.atan2(s[8] - q.z, s[6] - q.x); sp = d < .3 ? 0 : s[5] === 4 ? Math.min(1.4, d / Math.max(.4, s[11])) : 2.5; }
+    else if (Math.random() < dt * .35) q.to = q.a + rnd(-1.2, 1.2);
+    q.a += wrap(q.to - q.a) * Math.min(1, dt * (s ? 5 : 1.3));
+    const m = s ? 0 : z === 2 ? .3 : .8, X = q.x + Math.cos(q.a) * sp * dt, Z = q.z + Math.sin(q.a) * sp * dt;
+    if (POOL[z](X + Math.cos(q.a) * m, Z + Math.sin(q.a) * m)) { q.x = X; q.z = Z; } else if (!s) { q.to = q.a + 2.2; q.a += dt * 2; }
+  }));
+}
+const r2 = v => Math.round(v * 100) / 100;
+let prev = Date.now();
+setInterval(() => {
+  const now = Date.now(), dt = Math.min(.2, (now - prev) / 1000); prev = now;
+  for (const room of rooms.values()) {
+    swim(room, dt);
+    const w = { t: 'w', p: [...room.players].filter(p => p.s).map(p => [p.id, ...p.s]) };
+    if (room.k++ % 3 === 0) w.f = room.fish.flat().flatMap(q => [r2(q.x), r2(q.z), r2(wrap(q.a))]);
+    send(room, w);
+  }
+}, TICK);
+// отключаем тех, кто пропал без закрытия соединения или не вошёл в комнату
+setInterval(() => { for (const p of conns) { if (!p.alive || (!p.room && Date.now() - p.t0 > 60000)) { p.sock.destroy(); continue; } p.alive = false; write(p, frame(9, Buffer.alloc(0))); } }, 20000);
+
+server.listen(PORT, '0.0.0.0', () => console.log('Тихая вода: http://localhost:' + PORT));
+process.on('SIGTERM', () => { for (const p of conns) p.sock.end(frame(8, Buffer.alloc(0))); server.close(); setTimeout(() => process.exit(0), 1000).unref(); });
