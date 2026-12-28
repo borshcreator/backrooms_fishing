@@ -62,11 +62,19 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #fm{display:flex;flex-wrap:wrap;gap:8px;margin:0}#modes{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#modes button{flex:1 1 250px;max-width:330px;text-align:left;padding:12px 16px}#modes b{display:block;font-size:18px}#modes span{font-weight:400;font-size:14px;line-height:1.35;display:block}#gr{background:#8ff0e2!important}
 #nm{font:400 16px "Golos Text",system-ui,sans-serif;height:44px;width:220px;padding:0 14px;border:0;border-radius:4px;background:#f3fbfa;color:#07383d;user-select:text;-webkit-user-select:text}#nm:focus-visible{outline:3px solid var(--sun)}
 </style>
+<style>
+.ld{width:min(420px,100%)}.ld p{margin:0 0 7px!important;display:flex;justify-content:space-between;gap:14px;font-size:15px}.ld div{height:8px;border-radius:4px;background:#02292d;overflow:hidden}.ld i{display:block;height:100%;width:0;background:var(--sun);transition:width .25s linear}
+#l0{margin-top:16px;min-height:38px}#l0.dn{visibility:hidden}
+#ld{position:fixed;inset:0;z-index:5;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;text-align:center;background:radial-gradient(circle at 50% 40%,#0f5a61,#052a2e 75%)}
+#ld h2{margin:0;font:700 clamp(26px,5vw,42px)/1.1 Unbounded,"Golos Text",sans-serif}#ld .ld{width:min(440px,84vw)}#ld small{font-size:15px;max-width:46ch;color:#cfe6e4;min-height:3em}
+</style>
+<div id="ld" hidden><h2 id="lt"></h2><div class="ld"><p><span id="ls"></span><span id="lp"></span></p><div><i id="lb"></i></div></div><small id="lh"></small><button id="lg" hidden>Начать</button></div>
 <div id="start">
   <h1>Тихая вода</h1>
   <p id="intro">Вы не помните, как сюда попали. Тёплый кафель, тихая вода, и в ней кто-то живёт. Удочка уже в руках. Если услышите свисток, бегите.</p>
   <dl id="keys"></dl>
   <form id="fm"><input id="nm" maxlength="16" placeholder="Ваше имя" aria-label="Ваше имя" autocomplete="off"></form><div id="modes"><button id="go"><b>Залы</b><span>Четыре бассейна по кругу. Рыбачьте и убегайте от Спасателя.</span></button><button id="gr"><b>Бесконечная река</b><span>Все на одном плоту. Наловите квоту до ворот, иначе встретите Мать уточек.</span></button></div>
+<div class="ld" id="l0"><p><span id="l0s">Игра загружается</span><span id="l0p"></span></p><div><i id="l0b"></i></div></div>
 </div>
 
 <style>
@@ -779,13 +787,15 @@ const gl=cv.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'hig
 const die=m=>{$('err').hidden=false;$('err').textContent=m};
 if(!gl){die('Игре нужен WebGL 2. Обновите браузер или включите аппаратное ускорение.');throw Error('no webgl2')}
 const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);return x};
-const prog=(v,f)=>{const p=gl.createProgram(),a=sh(gl.VERTEX_SHADER,v),b=sh(gl.FRAGMENT_SHADER,f);gl.attachShader(p,a);gl.attachShader(p,b);
-  gl.bindAttribLocation(p,0,'P');gl.bindAttribLocation(p,1,'N');gl.bindAttribLocation(p,2,'K');gl.linkProgram(p);
-  if(!gl.getProgramParameter(p,gl.LINK_STATUS)){const m=gl.getShaderInfoLog(b)||gl.getShaderInfoLog(a)||gl.getProgramInfoLog(p);console.error(m);die('Видеокарта не смогла собрать сцену.')}
-  const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const k=gl.getActiveUniform(p,i).name;u[k.replace('[0]','')]=gl.getUniformLocation(p,k)}return{p,u}};
+const par=gl.getExtension('KHR_parallel_shader_compile');
+const prog=(v,f,key)=>{const p=gl.createProgram(),a=sh(gl.VERTEX_SHADER,v),b=sh(gl.FRAGMENT_SHADER,f);gl.attachShader(p,a);gl.attachShader(p,b);
+  gl.bindAttribLocation(p,0,'P');gl.bindAttribLocation(p,1,'N');gl.bindAttribLocation(p,2,'K');gl.linkProgram(p);const t0=performance.now();let U=null;
+  const fin=()=>{if(U)return U;if(!gl.getProgramParameter(p,gl.LINK_STATUS)){const m=gl.getShaderInfoLog(b)||gl.getShaderInfoLog(a)||gl.getProgramInfoLog(p);console.error(m);die('Видеокарта не смогла собрать сцену.')}
+  const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const k=gl.getActiveUniform(p,i).name;u[k.replace('[0]','')]=gl.getUniformLocation(p,k)}return U=u};
+  return{p,t0,key,get u(){return fin()},ready:()=>!!U||!par||gl.getProgramParameter(p,par.COMPLETION_STATUS_KHR)}};
 const FULL='#version 300 es\nvoid main(){gl_Position=vec4(vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.,0,1);}';
-const world=prog(FULL,$('fs').textContent.trim());let river=null;
-const makeRiver=()=>river??=prog(FULL,$('fs').textContent.trim().replace('#version 300 es','#version 300 es\n#define RIDE'));
+const world=prog(FULL,$('fs').textContent.trim(),'halls');let river=null;
+const makeRiver=()=>river??=prog(FULL,$('fs').textContent.trim().replace('#version 300 es','#version 300 es\n#define RIDE'),'river');
 const TONE=`vec3 tone(vec3 c){c*=1.05;c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);c=clamp(c,0.,1.);c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,.90);return pow(c,vec3(.4545));}
 float grain(vec2 p,float t){return fract(sin(dot(p+fract(t)*61.,vec2(12.9898,78.233)))*43758.5453)-.5;}`;
 const DEC=`vec3 dec(vec3 e){e*=e;return e/max(1.-max(e.x,max(e.y,e.z)),.004);}`;
@@ -1407,8 +1417,26 @@ const up=e=>{if(lock&&e.button===0&&hold)release();if(stk?.id===e.pointerId){stk
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 $('act').addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();press()});for(const n of['pointerup','pointercancel'])$('act').addEventListener(n,()=>{if(hold)release()});
 $('bm').onclick=()=>location.reload();
-$('gr').onclick=()=>{$('gr').querySelector('span').textContent='Строю реку, это займёт несколько секунд…';setTimeout(()=>{makeRiver();ride=true;enter()},60)};
-$('go').onclick=()=>enter();
+// — загрузка. Точного процента видеокарта не сообщает, поэтому он считается по времени прошлого раза
+let LT={};try{LT=JSON.parse(localStorage.getItem('tihaya-voda-load')||'{}')||{}}catch(e){}
+const tick=ms=>new Promise(r=>setTimeout(r,ms)),paint=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,20)));
+const small=()=>[taa,blur,post,mesh].every(p=>p.ready());let busy=false,hallsUp=false;
+const share=p=>{const e=LT[p.key]||(p.key==='river'?14000:8000),t=performance.now()-p.t0;return p.ready()?1:.96*(1-Math.exp(-2.6*t/e))};
+async function whenReady(p,show){while(!(p.ready()&&small())){show(share(p),performance.now()-p.t0);await tick(100)}const ms=performance.now()-p.t0;p.u;if(!p.timed){p.timed=1;LT[p.key]=Math.max(400,Math.round(ms));try{localStorage.setItem('tihaya-voda-load',JSON.stringify(LT))}catch(e){}}show(1,ms)}
+const TIPS=['Рыба у водоворота вдвое дороже. Водоворот тоже это знает.','На развилке гребите к проёму заранее.','При рывке отпускайте катушку, иначе леска лопнет.','Мать уточек медленная. Но она никуда не торопится.','Торговец ждёт минуту. Потом плот уходит сам.','Граната затыкает водоворот и глушит утку.'];
+async function start(toRiver){if(busy)return;busy=true;const T0=performance.now();$('ld').hidden=false;$('lg').hidden=true;$('lt').textContent=toRiver?'Наполняю реку':'Наполняю бассейны';$('ls').textContent='Игра загружается';let tip=Math.random()*TIPS.length|0,tn0=0;$('lh').textContent=TIPS[tip];
+  const show=(k,ms)=>{const v=Math.round(k*100);$('lb').style.width=v+'%';$('lp').textContent=v+'%';if(ms>9000&&k<1&&!show.w){show.w=1;$('ls').textContent='Видеокарта собирает сцену'}
+    const n=Math.floor((performance.now()-T0)/5000);if(n!==tn0){tn0=n;$('lh').textContent=ms>25000&&n%2?'В первый раз это дольше всего, дальше будет быстрее. Не закрывайте страницу.':TIPS[++tip%TIPS.length]}};
+  show(.02,0);await paint();const p=toRiver?makeRiver():world;await whenReady(p,k=>show(k*.95,performance.now()-T0));
+  $('ls').textContent='Последние штрихи';await paint();ride=toRiver;histOk=0;const sc=scale;try{scale=.05;draw();const px=new Uint8Array(4);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px)}finally{scale=sc}show(1,0);
+  // после долгой загрузки нужен клик, иначе браузер не даст захватить мышь
+  if(performance.now()-T0>3500){$('ls').textContent='Готово';$('lg').hidden=false;$('lg').focus();await new Promise(r=>$('lg').onclick=r)}
+  $('ld').hidden=true;busy=false;cv.style.visibility='';enter()}
+$('gr').onclick=()=>start(true);
+$('go').onclick=()=>start(false);
+cv.style.visibility='hidden'; // до первого кадра холст чёрный
+(async()=>{await whenReady(world,k=>{const v=Math.round(k*100)+'%';$('l0b').style.width=v;$('l0p').textContent=v});hallsUp=true;cv.style.visibility='';$('l0s').textContent='Готово';await tick(500);$('l0').classList.add('dn');
+  if(par){await tick(400);if(!busy&&S.m==='menu')makeRiver()}})().catch(e=>console.error(e)); // река собирается заранее, пока игрок вводит имя
 function enter(){$('start').hidden=true;$('hud').hidden=false;$('touch').hidden=!touch;S.m='idle';me.yaw=0;me.pit=-.1;audio();lockPtr();$('go').blur();$('nm').blur();$('gr').blur();myName=$('nm').value.trim();try{localStorage.setItem('tihaya-voda-name',myName)}catch(e){}if(ride){me.yaw=seatA(0);RV_.yaw=0}connect()}
 $('fm').onsubmit=e=>e.preventDefault();try{$('nm').value=localStorage.getItem('tihaya-voda-name')||''}catch(e){}
 $('cb').onclick=()=>{S.card=false;$('card').hidden=true;$('hud').hidden=false;$('cb').blur();splash(.6);reelIn();lockPtr();
@@ -1420,10 +1448,10 @@ $('bs').onclick=()=>{snd=!snd;if(out)out.gain.value=snd?.8:0;$('bs').textContent
 cv.addEventListener('webglcontextlost',e=>{e.preventDefault();die('Видеокарта сбросила картинку. Обновите страницу.')});
 
 let pv=0,run=true;
-function loop(n){if(!run)return;requestAnimationFrame(loop);const raw=(n-pv)/1000;pv=n;const dt=cl(raw,0,.05);if(!jr)update(dt);draw();
+function loop(n){if(!run)return;requestAnimationFrame(loop);const raw=(n-pv)/1000;pv=n;const dt=cl(raw,0,.05);if(!jr)update(dt);if(hallsUp&&!busy||S.m!=='menu'&&!busy)draw();
   if(raw<.5){acc+=raw;if(++cnt>=40){const a=acc/cnt;if(a>.024)scale=Math.max(.3,scale*.86);else if(a<.0175&&scale<.95)scale=Math.min(1,scale*1.04);acc=cnt=0}}}
 requestAnimationFrame(loop);
-window.game={get tip(){return tipOn},ambience,rampAhead,interact,openShop,aboard,GOODS,get shop(){return shop},whirlNow,seller,get UP(){return UP},set UP(v){UP=v;gadBtns();upBtn()},lv,buy,tree,NP,GT,throwNade,useChum,boom,earn,num,mult,ICON,river:()=>River,get torch(){return torch},set torch(v){torch=v},set lampK(v){lampK=v},resetTAA(){histOk=0},get ride(){return ride},set ride(v){ride=v},RV_,makeRiver,rideStep,peers,get mon(){return mon},set mon(v){mon=v},get grab(){return grab},caughtBy,monGeo,get on(){return on},get seen(){return seen},get dark(){return dark},me,S,FISH,update,draw,press,release,free,floorAt,win,stop(){run=false},set scale(v){scale=v},set dark(v){dark=v}};
+window.game={LT,get tip(){return tipOn},ambience,rampAhead,interact,openShop,aboard,GOODS,get shop(){return shop},whirlNow,seller,get UP(){return UP},set UP(v){UP=v;gadBtns();upBtn()},lv,buy,tree,NP,GT,throwNade,useChum,boom,earn,num,mult,ICON,river:()=>River,get torch(){return torch},set torch(v){torch=v},set lampK(v){lampK=v},resetTAA(){histOk=0},get ride(){return ride},set ride(v){ride=v},RV_,makeRiver,rideStep,peers,get mon(){return mon},set mon(v){mon=v},get grab(){return grab},caughtBy,monGeo,get on(){return on},get seen(){return seen},get dark(){return dark},me,S,FISH,update,draw,press,release,free,floorAt,win,stop(){run=false},set scale(v){scale=v},set dark(v){dark=v}};
 }
 </script>
 </body></html>
