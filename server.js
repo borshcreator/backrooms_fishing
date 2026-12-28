@@ -103,7 +103,7 @@ function message(p, j) {
   if (j.t === 'b' && Number.isFinite(j.x) && Number.isFinite(j.z) && Date.now() - (p.lastB || 0) > 200) { p.lastB = Date.now(); send(p.room, { t: 'b', x: r2(j.x), z: r2(j.z) }, p); const h = p.room.ride && RAFT.blast(p.room.ride, j.x, j.z); if (h) send(p.room, { t: h }); }
   if (j.t === 'h' && p.room.ride && p.room.ride.boss && !p.out && Number.isFinite(j.d) && Date.now() - (p.lastH || 0) > 150) { p.lastH = Date.now(); p.room.ride.boss.hp -= Math.max(0, Math.min(.6, j.d)); }
   if (j.t === 'i' && typeof j.k === 'string' && p.room.ride && RAFT.goods(p.room.ride, j.k)) send(p.room, { t: 'buy', id: p.id, k: j.k }, p);
-  if (j.t === 'p' && p.room.ride && [j.s, j.x, j.d].every(Number.isFinite)) { p.ps = Math.max(-1, Math.min(1, j.s)); p.px = Math.max(-1, Math.min(1, j.x)); p.spin = Math.sign(j.d); p.pt = Date.now() / 1000; }
+  if (j.t === 'p' && p.room.ride && [j.s, j.x, j.d].every(Number.isFinite)) { p.ps = Math.max(-1, Math.min(1, j.s)); p.px = Math.max(-1, Math.min(1, j.x)); p.spin = Math.sign(j.d); p.boost = !!j.b; p.pt = Date.now() / 1000; }
   if (j.t === 'd' && Date.now() - (p.room.dark || 0) > 9000) { p.room.dark = Date.now(); send(p.room, { t: 'd', id: p.id }, p); }
 }
 function leave(p) {
@@ -121,7 +121,7 @@ const HALLS = [
 const C = [[0, 0, 5, 9], [0, -40, 4, 4], [38, 0, 1, 1], [43, -40, 1.5, 5]], rnd = (a, b) => a + Math.random() * (b - a);
 const makeFish = () => C.map(c => Array.from({ length: 5 }, () => ({ x: c[0] + rnd(-c[2], c[2]), z: c[1] + rnd(-c[3], c[3]), a: rnd(0, 6.28), to: 0, s: rnd(.35, .7) })));
 // рыбы реки живут в системе отсчёта плота
-const riverPool = R => [(x, z) => { const s = R.s - z, h = R.riv.floor(s, x + R.x - R.riv.center(s)); return h !== null && h < -1 && Math.hypot(x, z) > 2.2 && Math.hypot(x, z) < 11; }];
+const riverPool = R => [(x, z) => { const s = R.s - z, h = R.riv.at(s, x + R.x); return h !== null && h < -1 && Math.hypot(x, z) > 2.2 && Math.hypot(x, z) < 11; }];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 function swim(room, dt) {
   const POOL = room.ride ? riverPool(room.ride) : HALLS;
@@ -149,6 +149,7 @@ setInterval(() => {
       if (e.t === 'pass') send(room, { t: 'pass', g: e.g, need: room.ride.need });
       if (e.t === 'block') send(room, { t: 'block', left: e.left });
       if (e.t === 'suck') send(room, { t: 'suck', lost: e.lost });
+      if (e.t === 'way') send(room, { t: 'way', k: e.k });
       if (e.t === 'wend') send(room, { t: 'wend' });
       if (e.t === 'boss' || e.t === 'bwin' || e.t === 'bgone') send(room, { t: e.t, k: e.k });
       if (e.t === 'over') send(room, { t: 'over', g: e.g });
@@ -159,7 +160,7 @@ setInterval(() => {
     if (room.k++ % 3 === 0) w.f = room.fish.flat().flatMap(q => [r2(q.x), r2(q.z), r2(wrap(q.a))]);
     const alive = [...room.players].filter(p => p.s), hit = room.ride ? null : MON.step(room.mon, alive, dt, now / 1000), m = room.mon;
     if (hit) { send(room, { t: 'k', id: hit.caught.id, x: hit.at[0], z: hit.at[1] }); hit.caught.s[0] = hit.at[0]; hit.caught.s[2] = hit.at[1]; hit.caught.hold = now + 3000; }
-    if (room.ride) { const R = room.ride; w.r = [r2(R.s), Math.round(R.yaw * 1000) / 1000, r2(R.vs), r2(R.om), r2(R.x), r2(R.vx)]; const D = R.duck; w.q = [R.stage, R.have, R.need, R.have >= R.need ? 1 : 0, R.seed, Math.floor(UPG.quota(Math.max(1, R.n), R.stage + 1, (R.M || {}).brib) * (.5 + .25 * ((R.M || {}).cage || 0)))]; if (R.boss) w.b = [r2(R.boss.x), r2(R.boss.s), r2(R.boss.a), Math.round(Math.max(0, R.boss.hp / R.boss.max) * 1000) / 1000, R.boss.k, Math.ceil(R.boss.t)]; if (R.moor) w.k = R.moor; w.h = R.whDone || 0; if (D.m) w.u = [r2(D.x), r2(D.s), r2(D.a), D.m]; const o = [...room.players].filter(p => p.out).map(p => p.id); if (o.length) w.o = o; }
+    if (room.ride) { const R = room.ride; w.r = [r2(R.s), Math.round(R.yaw * 1000) / 1000, r2(R.vs), r2(R.om), r2(R.x), r2(R.vx), R.boost ? 1 : 0]; if (R.pick) w.c = R.pick; const D = R.duck; w.q = [R.stage, R.have, R.need, R.have >= R.need ? 1 : 0, R.seed, Math.floor(UPG.quota(Math.max(1, R.n), R.stage + 1, (R.M || {}).brib) * (.5 + .25 * ((R.M || {}).cage || 0)))]; if (R.boss) w.b = [r2(R.boss.x), r2(R.boss.s), r2(R.boss.a), Math.round(Math.max(0, R.boss.hp / R.boss.max) * 1000) / 1000, R.boss.k, Math.ceil(R.boss.t)]; if (R.moor) w.k = R.moor; w.h = R.whDone || 0; if (D.m) w.u = [r2(D.x), r2(D.s), r2(D.a), D.m]; const o = [...room.players].filter(p => p.out).map(p => p.id); if (o.length) w.o = o; }
     else if (m.m !== MON.HIDE) w.m = [r2(m.x), r2(m.z), r2(wrap(m.a)), m.m, m.tgt ? m.tgt.id : 0];
     send(room, w);
   }
