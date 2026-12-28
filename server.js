@@ -2,6 +2,7 @@
 // Без зависимостей, нужен только Node.js 18+. Запуск: node server.js
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto = require('crypto');
+const MON = require('./monster.js');
 
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 8;   // в одной комнате
@@ -78,17 +79,17 @@ const names = room => send(room, { t: 'n', p: [...room.players].map(q => [q.id, 
 function message(p, j) {
   if (j.t === 'hi' && !p.room) {
     const key = clean(j.r, 24, 'main'); let room = rooms.get(key);
-    if (!room) { if (rooms.size >= MAX_ROOMS) { write(p, text({ t: 'full' })); return; } room = { key, players: new Set(), fish: makeFish(), k: 0 }; rooms.set(key, room); }
+    if (!room) { if (rooms.size >= MAX_ROOMS) { write(p, text({ t: 'full' })); return; } room = { key, players: new Set(), fish: makeFish(), k: 0, mon: MON.create() }; rooms.set(key, room); }
     if (room.players.size >= MAX_PLAYERS) { write(p, text({ t: 'full' })); return; }
     const used = new Set([...room.players].map(q => q.slot)); while (used.has(p.slot)) p.slot++;
-    p.id = nextId++; p.name = clean(j.n, 16, 'Рыбак ' + (p.slot + 1)); p.room = room; room.players.add(p);
+    p.id = nextId++; p.name = clean(j.n, 16, 'Рыбак ' + (p.slot + 1)); p.room = room; p.safe = Date.now() / 1000 + 12; room.players.add(p);
     write(p, text({ t: 'me', id: p.id, slot: p.slot })); names(room);
     console.log(`+ игрок ${p.id}, комната "${key}", всего ${room.players.size}`);
   }
   if (!p.room) return;
   // s: x y z yaw pitch режим bx by bz натяжение рыба доКлёва
   if (j.t === 's' && Array.isArray(j.s) && j.s.length === 12 && j.s.every(Number.isFinite)) p.s = j.s.map(v => Math.round(Math.max(-1000, Math.min(1000, v)) * 100) / 100);
-  if (j.t === 'c' && Number.isInteger(j.f) && j.f >= 0 && j.f < 12 && Number.isFinite(j.w)) send(p.room, { t: 'c', id: p.id, f: j.f, w: Math.max(0, Math.min(100, j.w)) }, p);
+  if (j.t === 'c' && Number.isInteger(j.f) && j.f >= 0 && j.f < 16 && Number.isFinite(j.w)) send(p.room, { t: 'c', id: p.id, f: j.f, w: Math.max(0, Math.min(100, j.w)) }, p);
   if (j.t === 'd' && Date.now() - (p.room.dark || 0) > 9000) { p.room.dark = Date.now(); send(p.room, { t: 'd', id: p.id }, p); }
 }
 function leave(p) {
@@ -101,8 +102,9 @@ function leave(p) {
 const POOL = [
   (x, z) => Math.abs(x) < 7.7 && Math.abs(z) < 10.7,
   (x, z) => Math.hypot(x, z + 40) < 6.7,
-  (x, z) => Math.abs(x - 38) < 1.8 && Math.abs(z) < 1.8];
-const C = [[0, 0, 5, 9], [0, -40, 4, 4], [38, 0, 1, 1]], rnd = (a, b) => a + Math.random() * (b - a);
+  (x, z) => Math.abs(x - 38) < 1.8 && Math.abs(z) < 1.8,
+  (x, z) => Math.abs(x - 38) < 7.2 && Math.abs(z + 40) < 7.2 && Math.hypot(x - 38, z + 40) > 2.4];
+const C = [[0, 0, 5, 9], [0, -40, 4, 4], [38, 0, 1, 1], [43, -40, 1.5, 5]], rnd = (a, b) => a + Math.random() * (b - a);
 const makeFish = () => C.map(c => Array.from({ length: 5 }, () => ({ x: c[0] + rnd(-c[2], c[2]), z: c[1] + rnd(-c[3], c[3]), a: rnd(0, 6.28), to: 0, s: rnd(.35, .7) })));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 function swim(room, dt) {
@@ -128,6 +130,9 @@ setInterval(() => {
     swim(room, dt);
     const w = { t: 'w', p: [...room.players].filter(p => p.s).map(p => [p.id, ...p.s]) };
     if (room.k++ % 3 === 0) w.f = room.fish.flat().flatMap(q => [r2(q.x), r2(q.z), r2(wrap(q.a))]);
+    const alive = [...room.players].filter(p => p.s), hit = MON.step(room.mon, alive, dt, now / 1000), m = room.mon;
+    if (hit) { send(room, { t: 'k', id: hit.caught.id, x: hit.at[0], z: hit.at[1] }); hit.caught.s[0] = hit.at[0]; hit.caught.s[2] = hit.at[1]; hit.caught.hold = now + 3000; }
+    if (m.m !== MON.HIDE) w.m = [r2(m.x), r2(m.z), r2(wrap(m.a)), m.m, m.tgt ? m.tgt.id : 0];
     send(room, w);
   }
 }, TICK);
