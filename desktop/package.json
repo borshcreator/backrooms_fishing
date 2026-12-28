@@ -1,0 +1,19 @@
+{
+  "name": "tihaya-voda-desktop",
+  "productName": "Tihaya Voda",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Тихая вода: рыбалка в кафельных бассейнах, версия для Windows",
+  "author": "borshcreator",
+  "main": "main.js",
+  "scripts": { "start": "electron .", "dist": "electron-builder --win --publish never" },
+  "devDependencies": { "electron": "45.7.0", "electron-builder": "^26.0.0" },
+  "build": {
+    "appId": "com.borshcreator.tihayavoda",
+    "files": ["main.js", "loading.html", "icon.png"],
+    "directories": { "output": "dist" },
+    "electronLanguages": ["ru", "en-US"],
+    "win": { "icon": "icon.png", "target": [{ "target": "portable", "arch": ["x64"] }] },
+    "portable": { "artifactName": "Tihaya-Voda.exe" }
+  }
+}

@@ -1,0 +1,37 @@
+name: Версия для Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Установка
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Сборка
+        working-directory: desktop
+        run: npm run dist
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Проверка, что игра запускается
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'smoke.txt'
+          $p = Start-Process -FilePath 'dist\win-unpacked\Tihaya Voda.exe' -ArgumentList "--smoke=$out" -PassThru
+          if (-not $p.WaitForExit(200000)) { $p.Kill(); throw 'Программа не ответила' }
+          Get-Content $out -Encoding utf8
+          if (-not (Get-Content $out -Raw).StartsWith('OK')) { throw 'Игра не запустилась' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tihaya-Voda-Windows
+          path: desktop/dist/Tihaya-Voda.exe
+          if-no-files-found: error
