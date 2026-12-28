@@ -208,10 +208,11 @@ vec3 loc(vec3 p,out vec4 g){ // x от оси русла, y от уровня в
   float kp=KP[int(k)];gX=q.x;gK=0.;if(kp!=0.){float e=smoothstep(17.,12.,abs(q.z));if(g.x>10.5&&g.x<11.5){float sg=q.x<0.?-1.:1.;gX=q.x-6.*sg;gK=kp*sg*e;}else if(g.x>11.5&&g.x<12.5)gK=kp*sin(q.z*.36)*e;else gK=kp*e;}
   gW=q.y-WL;gM=s>DR.x&&s<DR.y?(DR.w-DR.z)/(DR.y-DR.x):0.;return q;}
 vec3 wpos(vec3 p){vec4 g;vec3 q=loc(p,g);return vec3(q.x,q.y,SA-p.z);}
-#ifndef THEME
-#define THD vec3(4.,5.,13.)
+vec3 dm(float t){return t<.5?vec3(4.,5.,13.):t<1.5?vec3(12.5,7.,14.):t<4.5?vec3(5.,9.,5.4):t<5.5?vec3(12.5,3.1,13.):t<7.?vec3(12.,9.,13.):t<9.9?vec3(22.,10.,22.):t<10.5?vec3(9.5,6.,12.):t<13.5?vec3(8.,9.,13.):t<14.5?vec3(6.,8.5,16.):t<15.5?vec3(12.,6.,13.):
+#ifdef THEME
+  t>16.5?THD:
 #endif
-vec3 dm(float t){return t<.5?vec3(4.,5.,13.):t<1.5?vec3(12.5,7.,14.):t<4.5?vec3(5.,9.,5.4):t<5.5?vec3(12.5,3.1,13.):t<7.?vec3(12.,9.,13.):t<9.9?vec3(22.,10.,22.):t<10.5?vec3(9.5,6.,12.):t<13.5?vec3(8.,9.,13.):t<14.5?vec3(6.,8.5,16.):t<15.5?vec3(12.,6.,13.):t<16.5?vec3(7.,10.,12.):THD;}
+  vec3(7.,10.,12.);}
 bool room(float t){return t<1.5||(t>3.5&&t<10.5)||t>12.5;}
 bool inHall(float t,float z){return room(t)&&(t>8.5&&t<9.9?z<17.25:AR(t)?z>-17.25:abs(z)<17.25);}
 float duck(vec3 p){
@@ -272,10 +273,12 @@ float extra(vec3 q,float ty,float sd){float ax=abs(q.x),s=1e3;
     float h2=stairH(-z);s=min(s,max(abs(ax-9.8)-1.35,(m_H-q.y)-h2)*.42);
     float zc=q.z-clamp(floor(q.z/9.+.5),-1.,1.)*9.;s=min(s,max(bx(vec3(q.x,q.y-6.2,zc),vec3(8.4,.16,.9)),-1.));}
   return s;}
+#ifdef THEME
 float shd(vec3 p,vec3 d,float mx);
 float rp(float z,float s,float l){return z-clamp(floor(z/s+.5),-l,l)*s;}
 float flick(vec2 c);
 //@THEME
+#endif
 float map(vec3 p){
   vec4 g;vec3 q=loc(p,g);float ty=g.x,s=1e3;
   float cx=ty>9.9&&ty<11.5&&(ty>10.5||q.z>0.)?abs(q.x)-6.:q.x;
@@ -457,7 +460,7 @@ vec3 shade(vec3 p,vec3 n0,float t,out float gl){
     if(ty>14.5&&ty<15.5&&ax>3.2&&q.y<.9&&length(p.xz)>0.){vec2 c=floor(q.xz/.86);if(q.y>WL-.35&&extra(q,ty,g.y)<.04&&ax<12.3)mt=7;}
     if(ty>14.5&&ty<15.5&&length(vec3(ax-9.2,q.y-.9,q.z-(g.y-.5)*14.))<1.76)mt=8;
     if(ty>13.5&&ty<14.5){if(q.y>8.4)mt=9;else if(ax>15.9||abs(q.z)>17.1)mt=10;else if(q.y<.03&&n.y>.7&&ax>6.)mt=11;
-      else if(ax>9.45&&q.y>-.05||q.y>2.8&&q.y<3.2&&ax>9.0&&house(vec3(ax-12.2,q.y,q.z-clamp(floor(q.z/11.+.5),-1.,1.)*11.))<.05){mt=12;}else if(ax>7.0&&q.y>.1)mt=13;else if(ax>6.6&&q.y>.02)mt=14;}
+      else if(ax>9.2&&q.y>-.05){mt=12;}else if(ax>7.0&&q.y>.1)mt=13;else if(ax>6.6&&q.y>.02)mt=14;}
     if(ty>4.5&&ty<5.5&&ax>4.9){vec2 c=vec2(clamp(floor(ax/5.5+.5),1.,2.),clamp(floor(q.z/5.5+.5),-3.,3.))*5.5,v=vec2(ax,q.z)-c;if(length(v)<.46){uv=vec2(atan(v.y,v.x)*.43,q.y);sz=.15;}}}
   if(ty>10.5&&ty<11.5)lp=q.x<0.?FA:FB;
   float mz=0.,gs=RS-p.z;vec3 dq=vec3(0);
@@ -490,8 +493,8 @@ vec3 shade(vec3 p,vec3 n0,float t,out float gl){
       al=rf?vec3(.42,.16,.12)*(.8+.3*step(.5,fract(q.y*4.))):hc*(.93+.09*step(.12,fract(q.y*4.)));
       if(a.x>.7&&q.y<3.){vec2 w=vec2(abs(z)-1.75,q.y-1.65);if(b2(w,vec2(.62,.62))<0.){bool fr=min(abs(w.x),abs(w.y))<.035||b2(w,vec2(.55,.55))>0.;al=fr?vec3(.95):vec3(.03,.04,.05);mt=fr?12:15;gl=fr?.3:1.4;}else if(b2(vec2(z,q.y-1.05),vec2(.48,1.05))<0.){al=vec3(.30,.10,.07);if(length(vec2(z-.34,q.y-1.05))<.05)al=vec3(.9,.7,.2);}}}}
   if(mt==2)al=mod(floor(atan(q.z-I.y,q.x-I.x)*.9549+3.),2.)>.5?vec3(.92,.2,.15):vec3(.95);
-  vec3 em=vec3(0);
 #ifdef THEME
+  vec3 em=vec3(0);
   if(ty>16.5&&hall&&(q.y>-.02||abs(q.x)>m.x+.05))thMat(q,n,wz,g.y,al,gl,em);
 #endif
   float up=n.y*.5+.5;vec3 L=am*(.6+.5*up);
@@ -531,7 +534,10 @@ vec3 shade(vec3 p,vec3 n0,float t,out float gl){
     else{if(length(q.xz)<1.5){c=lp*9.;gl=0.;}else{vec2 i=floor(q.xz/.75);float h=h1(i+g.y*31.);if(h>.72&&length(q.xz-(i+.5)*.75)<.035+px){c=vec3(1.4,1.35,1.1)*(.5+.5*sin(T*(1.+h*2.)+h*40.));gl=0.;}}}}
   if(mt==2&&ty>5.5){c=vec3(6.,3.4,1.2);gl=0.;}
   if(mt==9){vec2 w=vec2(q.x,wz)*.16+vec2(T*.012,0.);float k=smoothstep(.42,.72,vn(w)*.6+vn(w*2.3)*.28+vn(w*5.1)*.12);c=mix(vec3(.22,.50,.95),vec3(1.25,1.25,1.2),k)*lp*1.05;vec2 f=abs(fract(vec2(q.x,wz)/2.4)-.5);c*=mix(.72,1.,smoothstep(.0,.012,.5-max(f.x,f.y)));gl=0.;}
-  c+=em;if(em.x+em.y+em.z>1.5)gl*=.3;if(mt==10)c+=al*.28;
+#ifdef THEME
+  c+=em;if(em.x+em.y+em.z>1.5)gl*=.3;
+#endif
+  if(mt==10)c+=al*.28;
   if(mt==15&&h1(floor(vec2(wz/11.,sign(q.x)*3.)))>.5){c+=vec3(1.9,1.25,.55)*(.6+.4*step(.0,1.));}
   if(ty>11.5&&ty<12.5&&!hall&&q.y>.3)c+=al*.30*lp;
   if(ty>9.9&&ty<10.5&&hall&&a.z>.7&&q.y>.2){float e=abs(length(vec2(abs(q.x)-6.,q.y-.2))-3.85);vec3 fc=q.x<0.?FA:FB;if(e<.10){c=fc*6.;gl=0.;}else c+=al*fc*.9/(1.+e*e*1.6);}
@@ -811,21 +817,31 @@ const inPool=(x,z)=>{const h=floorAt(x,z);return h!==null&&h<-1};
 /* ---------- WebGL ---------- */
 const gl=cv.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'});
 const die=m=>{$('err').hidden=false;$('err').textContent=m};
+// сбой видеокарты: до двух раз перезапускаем страницу сами; если он случился при необычных местах, дальше играем без них
+const store=(b,k,v)=>{try{if(v===undefined)return b().getItem(k);b().setItem(k,v);return v}catch(e){return null}};
+let themeFail='',themePending=false,dead=false,noThemes=+store(()=>localStorage,'tihaya-voda-nothemes')>Date.now()-6048e5;
+const recover=(m,log)=>{if(dead)return;dead=true;if(themePending)store(()=>localStorage,'tihaya-voda-nothemes',''+Date.now());
+  const n=+store(()=>sessionStorage,'tv-retry')||0,ok=store(()=>sessionStorage,'tv-retry',''+(n+1))!==null;
+  if(ok&&n<2){die('Видеокарта сбилась, запускаю игру заново…');setTimeout(()=>location.reload(),1500);return}
+  die(m+' ');const b=document.createElement('button');b.textContent='Попробовать ещё раз';b.onclick=()=>{store(()=>sessionStorage,'tv-retry','0');location.reload()};
+  const d=document.createElement('div');d.textContent='Подробности для разработчика: '+(log||'нет').slice(0,600);d.style.cssText='margin:16px 0;max-width:640px;overflow-wrap:anywhere;user-select:text';const w=document.createElement('div');w.append(m,d,b);$('err').textContent='';$('err').append(w)};
 if(!gl){die('Игре нужен WebGL 2. Обновите браузер или включите аппаратное ускорение.');throw Error('no webgl2')}
 const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);return x};
 const par=gl.getExtension('KHR_parallel_shader_compile');
 const prog=(v,f,key)=>{const p=gl.createProgram(),a=sh(gl.VERTEX_SHADER,v),b=sh(gl.FRAGMENT_SHADER,f);gl.attachShader(p,a);gl.attachShader(p,b);
   gl.bindAttribLocation(p,0,'P');gl.bindAttribLocation(p,1,'N');gl.bindAttribLocation(p,2,'K');gl.linkProgram(p);const t0=performance.now();let U=null;
-  const fin=()=>{if(U)return U;if(!gl.getProgramParameter(p,gl.LINK_STATUS)){const m=gl.getShaderInfoLog(b)||gl.getShaderInfoLog(a)||gl.getProgramInfoLog(p);console.error(key,m);if(key&&key[0]==='t'){R0.bad=1;return U={}}die('Видеокарта не смогла собрать сцену.')}
+  const fin=()=>{if(U)return U;if(!gl.getProgramParameter(p,gl.LINK_STATUS)){const m=gl.getShaderInfoLog(b)||gl.getShaderInfoLog(a)||gl.getProgramInfoLog(p);console.error(key,m);if(key&&key[0]==='t'){R0.bad=1;themeFail=key+': '+(m||'без описания').slice(0,140);return U={}}recover('Видеокарта не смогла собрать сцену.',(key||'')+(gl.isContextLost()?', контекст потерян':'')+': '+(m||'без описания'))}
   const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const k=gl.getActiveUniform(p,i).name;u[k.replace('[0]','')]=gl.getUniformLocation(p,k)}return U=u};
   const R0={p,t0,key,get u(){return fin()},ready:()=>!!U||!par||gl.getProgramParameter(p,par.COMPLETION_STATUS_KHR)};return R0};
 const FULL='#version 300 es\nvoid main(){gl_Position=vec4(vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.,0,1);}';
 const world=prog(FULL,$('fs').textContent.trim(),'halls');let river=null;
 // у каждого необычного места своя программа; собирается заранее, пока до него далеко
 const THP={},themeProg=t=>THP[t]??=prog(FULL,$('fs').textContent.trim().replace('#version 300 es','#version 300 es\n#define RIDE\n#define THEME\n#define THD vec3('+Themes.T[t].dim.map(v=>v.toFixed(2)).join()+')').replace('//@THEME',()=>Themes.T[t].glsl),'t'+t);
+let toldNo=false;setInterval(()=>{if(noThemes&&ride&&S.m!=='menu'&&!toldNo){toldNo=true;hint('Необычные места отключены на неделю: на них сбилась видеокарта.',7000)}if(themeFail){hint('Место не собралось на этой видеокарте, вместо него обычный зал. '+themeFail,9000);themeFail=''}},1000);
+setInterval(()=>{if(!dead&&S.m!=='menu')store(()=>sessionStorage,'tv-retry','0')},60000);
 let curTheme=0,lateSeg=-1; // lateSeg: место не успело собраться, остаётся обычным залом
-function rideProg(){const i=Math.floor(RV_.s/River.SEG);curTheme=0;
-  for(let k=i-2;k<i+13;k++){const t=k<0?0:River.type(k);if(t<17)continue;const p=themeProg(t);if(k<=i+3&&k!==lateSeg&&p.ready()&&(p.u,!p.bad)){curTheme=t;return p}if(k===i||k===i+1)lateSeg=k;break}
+function rideProg(){const i=Math.floor(RV_.s/River.SEG);curTheme=0;themePending=false;if(noThemes)return river;
+  for(let k=i-2;k<i+13;k++){const t=k<0?0:River.type(k);if(t<17)continue;const p=themeProg(t);if(k<=i+3&&k!==lateSeg&&p.ready()&&(p.u,!p.bad)){curTheme=t;themePending=true;return p}themePending=!p.bad;if(k===i||k===i+1)lateSeg=k;break}
   return river}
 const makeRiver=()=>river??=prog(FULL,$('fs').textContent.trim().replace('#version 300 es','#version 300 es\n#define RIDE'),'river');
 const TONE=`vec3 tone(vec3 c){c*=1.05;c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);c=clamp(c,0.,1.);c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,.90);return pow(c,vec3(.4545));}
@@ -1478,7 +1494,7 @@ function journal(v){if(hold)release();jr=v;key={};$('jr').hidden=!v;if(v){docume
 $('bj').onclick=()=>{$('bj').blur();journal(true)};$('jc').onclick=()=>journal(false);
 $('bf').onclick=()=>{toggleTorch();$('bf').blur()};
 $('bs').onclick=()=>{snd=!snd;if(out)out.gain.value=snd?.8:0;$('bs').textContent='Звук: '+(snd?'вкл':'выкл');$('bs').blur()};
-cv.addEventListener('webglcontextlost',e=>{e.preventDefault();die('Видеокарта сбросила картинку. Обновите страницу.')});
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();recover('Видеокарта сбросила картинку.','контекст потерян, место '+curTheme+(themePending?', шла сборка':''))});
 
 let pv=0,run=true;
 function loop(n){if(!run)return;requestAnimationFrame(loop);const raw=(n-pv)/1000;pv=n;const dt=cl(raw,0,.05);if(!jr)update(dt);if(hallsUp&&!busy||S.m!=='menu'&&!busy)draw();
