@@ -2,7 +2,7 @@
 // Без зависимостей, нужен только Node.js 18+. Запуск: node server.js
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto = require('crypto');
-const MON = require('./monster.js'), RIV = require('./river.js');
+const MON = require('./monster.js'), RIV = require('./river.js'), RAFT = require('./raft.js');
 
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 8;   // в одной комнате
@@ -80,7 +80,7 @@ const names = room => send(room, { t: 'n', p: [...room.players].map(q => [q.id, 
 function message(p, j) {
   if (j.t === 'hi' && !p.room) {
     const ride = j.m === 'ride', key = (ride ? 'ride:' : 'walk:') + clean(j.r, 24, 'main'); let room = rooms.get(key);
-    if (!room) { if (rooms.size >= MAX_ROOMS) { write(p, text({ t: 'full' })); return; } room = { key, players: new Set(), fish: ride ? [makeFish()[1].map((q, i) => ({ ...q, x: i % 2 ? 2.8 : -2.8, z: i * 3 - 6 }))] : makeFish(), k: 0, mon: MON.create(), ride: ride ? { s: 18, v: 2, yaw: 0, om: 0, push: 0 } : null }; rooms.set(key, room); }
+    if (!room) { if (rooms.size >= MAX_ROOMS) { write(p, text({ t: 'full' })); return; } room = { key, players: new Set(), fish: ride ? [makeFish()[1].map((q, i) => ({ ...q, x: i % 2 ? 2.8 : -2.8, z: i * 3 - 6 }))] : makeFish(), k: 0, mon: MON.create(), ride: ride ? RAFT.create(1 + Math.random() * 900 | 0) : null }; rooms.set(key, room); }
     if (room.players.size >= MAX_PLAYERS) { write(p, text({ t: 'full' })); return; }
     const used = new Set([...room.players].map(q => q.slot)); while (used.has(p.slot)) p.slot++;
     p.id = nextId++; p.name = clean(j.n, 16, 'Рыбак ' + (p.slot + 1)); p.room = room; p.safe = Date.now() / 1000 + 12; room.players.add(p);
@@ -88,10 +88,10 @@ function message(p, j) {
     console.log(`+ игрок ${p.id}, комната "${key}", всего ${room.players.size}`);
   }
   if (!p.room) return;
-  // s: x y z yaw pitch режим bx by bz натяжение рыба доКлёва
-  if (j.t === 's' && Array.isArray(j.s) && j.s.length === 12 && j.s.every(Number.isFinite)) p.s = j.s.map(v => Math.round(Math.max(-1000, Math.min(1000, v)) * 100) / 100);
-  if (j.t === 'c' && Number.isInteger(j.f) && j.f >= 0 && j.f < 22 && Number.isFinite(j.w)) send(p.room, { t: 'c', id: p.id, f: j.f, w: Math.max(0, Math.min(100, j.w)) }, p);
-  if (j.t === 'p' && p.room.ride) p.spin = Math.sign(+j.d || 0);
+  // s: x y z yaw pitch режим bx by bz натяжение рыба доКлёва флаги(1 фонарь, 2 съеден)
+  if (j.t === 's' && Array.isArray(j.s) && j.s.length === 13 && j.s.every(Number.isFinite)) p.s = j.s.map(v => Math.round(Math.max(-1000, Math.min(1000, v)) * 100) / 100);
+  if (j.t === 'c' && Number.isInteger(j.f) && j.f >= 0 && j.f < 22 && Number.isFinite(j.w)) { if (p.room.ride && !p.out && Date.now() - (p.lastC || 0) > 2500) { p.lastC = Date.now(); p.room.ride.have++; } send(p.room, { t: 'c', id: p.id, f: j.f, w: Math.max(0, Math.min(100, j.w)) }, p); }
+  if (j.t === 'p' && p.room.ride && [j.s, j.x, j.d].every(Number.isFinite)) { p.ps = Math.max(-1, Math.min(1, j.s)); p.px = Math.max(-1, Math.min(1, j.x)); p.spin = Math.sign(j.d); p.pt = Date.now() / 1000; }
   if (j.t === 'd' && Date.now() - (p.room.dark || 0) > 9000) { p.room.dark = Date.now(); send(p.room, { t: 'd', id: p.id }, p); }
 }
 function leave(p) {
@@ -109,13 +109,7 @@ const HALLS = [
 const C = [[0, 0, 5, 9], [0, -40, 4, 4], [38, 0, 1, 1], [43, -40, 1.5, 5]], rnd = (a, b) => a + Math.random() * (b - a);
 const makeFish = () => C.map(c => Array.from({ length: 5 }, () => ({ x: c[0] + rnd(-c[2], c[2]), z: c[1] + rnd(-c[3], c[3]), a: rnd(0, 6.28), to: 0, s: rnd(.35, .7) })));
 // рыбы реки живут в системе отсчёта плота
-const riverPool = R => [(x, z) => { const s = R.s - z, h = RIV.floor(s, x + RIV.center(R.s) - RIV.center(s)); return h !== null && h < -1 && Math.hypot(x, z) > 2.2 && Math.hypot(x, z) < 11; }];
-function sail(R, players, dt) { // течение и вращение плота
-  R.v += (RIV.speed(R.s) - R.v) * Math.min(1, dt * 1.6); R.s += R.v * dt;
-  let push = 0; for (const p of players) push += p.spin || 0;
-  const drift = Math.sin(R.s * .045) * .10 + (R.v > 4 ? .45 : 0);
-  R.om += (drift + Math.max(-1, Math.min(1, push)) * .75 - R.om) * Math.min(1, dt * 1.2); R.yaw = wrap(R.yaw + R.om * dt);
-}
+const riverPool = R => [(x, z) => { const s = R.s - z, h = R.riv.floor(s, x + R.x - R.riv.center(s)); return h !== null && h < -1 && Math.hypot(x, z) > 2.2 && Math.hypot(x, z) < 11; }];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 function swim(room, dt) {
   const POOL = room.ride ? riverPool(room.ride) : HALLS;
@@ -130,7 +124,7 @@ function swim(room, dt) {
     else if (Math.random() < dt * .35) q.to = q.a + rnd(-1.2, 1.2);
     q.a += wrap(q.to - q.a) * Math.min(1, dt * (s ? 5 : 1.3));
     const m = s ? 0 : z === 2 ? .3 : .8, X = q.x + Math.cos(q.a) * sp * dt, Z = q.z + Math.sin(q.a) * sp * dt;
-    if (POOL[z](X + Math.cos(q.a) * m, Z + Math.sin(q.a) * m)) { q.x = X; q.z = Z; } else if (room.ride && !POOL[z](q.x, q.z)) { const s0 = room.ride.s, ax = RIV.center(s0 - q.z) - RIV.center(s0), l = Math.hypot(q.x, q.z) || 1; if (l < 2.3) { q.x *= 1 + dt; q.z *= 1 + dt; } else if (l > 10.9) { q.x *= 1 - dt; q.z *= 1 - dt; } else q.x += (ax - q.x) * Math.min(1, dt * 4); q.a += dt; } else if (!s) { q.to = q.a + 2.2; q.a += dt * 2; }
+    if (POOL[z](X + Math.cos(q.a) * m, Z + Math.sin(q.a) * m)) { q.x = X; q.z = Z; } else if (room.ride && !POOL[z](q.x, q.z)) { const s0 = room.ride.s, ax = room.ride.riv.center(s0 - q.z) - room.ride.x, l = Math.hypot(q.x, q.z) || 1; if (l < 2.3) { q.x *= 1 + dt; q.z *= 1 + dt; } else if (l > 10.9) { q.x *= 1 - dt; q.z *= 1 - dt; } else q.x += (ax - q.x) * Math.min(1, dt * 4); q.a += dt; } else if (!s) { q.to = q.a + 2.2; q.a += dt * 2; }
   }));
 }
 const r2 = v => Math.round(v * 100) / 100;
@@ -138,13 +132,18 @@ let prev = Date.now();
 setInterval(() => {
   const now = Date.now(), dt = Math.min(.2, (now - prev) / 1000); prev = now;
   for (const room of rooms.values()) {
-    if (room.ride) sail(room.ride, room.players, dt);
+    if (room.ride) for (const e of RAFT.step(room.ride, [...room.players].filter(p => p.s), dt, now / 1000)) {
+      if (e.t === 'eat') send(room, { t: 'k', id: e.p.id, x: 0, z: 0 });
+      if (e.t === 'pass') send(room, { t: 'pass', g: e.g, need: room.ride.need });
+      if (e.t === 'over') send(room, { t: 'over', g: e.g });
+      if (e.t === 'run') { room.ride = RAFT.create(1 + Math.random() * 900 | 0); for (const p of room.players) p.out = false; }
+    }
     swim(room, dt);
     const w = { t: 'w', p: [...room.players].filter(p => p.s).map(p => [p.id, ...p.s]) };
     if (room.k++ % 3 === 0) w.f = room.fish.flat().flatMap(q => [r2(q.x), r2(q.z), r2(wrap(q.a))]);
     const alive = [...room.players].filter(p => p.s), hit = room.ride ? null : MON.step(room.mon, alive, dt, now / 1000), m = room.mon;
     if (hit) { send(room, { t: 'k', id: hit.caught.id, x: hit.at[0], z: hit.at[1] }); hit.caught.s[0] = hit.at[0]; hit.caught.s[2] = hit.at[1]; hit.caught.hold = now + 3000; }
-    if (room.ride) { const R = room.ride; w.r = [r2(R.s), Math.round(R.yaw * 1000) / 1000, r2(R.v), r2(R.om)]; }
+    if (room.ride) { const R = room.ride; w.r = [r2(R.s), Math.round(R.yaw * 1000) / 1000, r2(R.vs), r2(R.om), r2(R.x), r2(R.vx)]; const D = R.duck; w.q = [R.stage, R.have, R.need, R.have >= R.need ? 1 : 0, R.seed]; if (D.m) w.u = [r2(D.x), r2(D.s), r2(D.a), D.m]; const o = [...room.players].filter(p => p.out).map(p => p.id); if (o.length) w.o = o; }
     else if (m.m !== MON.HIDE) w.m = [r2(m.x), r2(m.z), r2(wrap(m.a)), m.m, m.tgt ? m.tgt.id : 0];
     send(room, w);
   }
