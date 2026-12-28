@@ -11,14 +11,15 @@ const TICK = 1000 / 15;  // рассылок в секунду
 const MAX_MSG = 2048;    // байт в одном сообщении от игрока
 
 /* ---------- страница ---------- */
-const page = fs.readFileSync(path.join(__dirname, 'index.html')), pageGz = zlib.gzipSync(page), riverJs = fs.readFileSync(path.join(__dirname, 'river.js')), upgJs = fs.readFileSync(path.join(__dirname, 'upgrades.js'));
+const page = fs.readFileSync(path.join(__dirname, 'index.html')), pageGz = zlib.gzipSync(page), riverJs = fs.readFileSync(path.join(__dirname, 'river.js')), upgJs = fs.readFileSync(path.join(__dirname, 'upgrades.js')), themeJs = zlib.gzipSync(fs.readFileSync(path.join(__dirname, 'themes.js')));
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/' || url === '/index.html') {
     const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
     res.end(gz ? pageGz : page);
-  } else if (url === '/upgrades.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(upgJs); }
+  } else if (url === '/themes.js') { const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || ''); res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) }); res.end(gz ? themeJs : zlib.gunzipSync(themeJs)); }
+  else if (url === '/upgrades.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(upgJs); }
   else if (url === '/river.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(riverJs); }
   else if (url === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); }
   else { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found'); }

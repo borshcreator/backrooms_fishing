@@ -119,6 +119,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <div id="blk"></div>
 <div id="err" hidden></div>
 
+<script src="themes.js"></script>
 <script src="river.js"></script>
 <script src="upgrades.js"></script>
 <script id="fs" type="x-shader">#version 300 es
@@ -207,7 +208,10 @@ vec3 loc(vec3 p,out vec4 g){ // x от оси русла, y от уровня в
   float kp=KP[int(k)];gX=q.x;gK=0.;if(kp!=0.){float e=smoothstep(17.,12.,abs(q.z));if(g.x>10.5&&g.x<11.5){float sg=q.x<0.?-1.:1.;gX=q.x-6.*sg;gK=kp*sg*e;}else if(g.x>11.5&&g.x<12.5)gK=kp*sin(q.z*.36)*e;else gK=kp*e;}
   gW=q.y-WL;gM=s>DR.x&&s<DR.y?(DR.w-DR.z)/(DR.y-DR.x):0.;return q;}
 vec3 wpos(vec3 p){vec4 g;vec3 q=loc(p,g);return vec3(q.x,q.y,SA-p.z);}
-vec3 dm(float t){return t<.5?vec3(4.,5.,13.):t<1.5?vec3(12.5,7.,14.):t<4.5?vec3(5.,9.,5.4):t<5.5?vec3(12.5,3.1,13.):t<7.?vec3(12.,9.,13.):t<9.9?vec3(22.,10.,22.):t<10.5?vec3(9.5,6.,12.):t<13.5?vec3(8.,9.,13.):t<14.5?vec3(6.,8.5,16.):t<15.5?vec3(12.,6.,13.):vec3(7.,10.,12.);}
+#ifndef THEME
+#define THD vec3(4.,5.,13.)
+#endif
+vec3 dm(float t){return t<.5?vec3(4.,5.,13.):t<1.5?vec3(12.5,7.,14.):t<4.5?vec3(5.,9.,5.4):t<5.5?vec3(12.5,3.1,13.):t<7.?vec3(12.,9.,13.):t<9.9?vec3(22.,10.,22.):t<10.5?vec3(9.5,6.,12.):t<13.5?vec3(8.,9.,13.):t<14.5?vec3(6.,8.5,16.):t<15.5?vec3(12.,6.,13.):t<16.5?vec3(7.,10.,12.):THD;}
 bool room(float t){return t<1.5||(t>3.5&&t<10.5)||t>12.5;}
 bool inHall(float t,float z){return room(t)&&(t>8.5&&t<9.9?z<17.25:AR(t)?z>-17.25:abs(z)<17.25);}
 float duck(vec3 p){
@@ -268,6 +272,10 @@ float extra(vec3 q,float ty,float sd){float ax=abs(q.x),s=1e3;
     float h2=stairH(-z);s=min(s,max(abs(ax-9.8)-1.35,(m_H-q.y)-h2)*.42);
     float zc=q.z-clamp(floor(q.z/9.+.5),-1.,1.)*9.;s=min(s,max(bx(vec3(q.x,q.y-6.2,zc),vec3(8.4,.16,.9)),-1.));}
   return s;}
+float shd(vec3 p,vec3 d,float mx);
+float rp(float z,float s,float l){return z-clamp(floor(z/s+.5),-l,l)*s;}
+float flick(vec2 c);
+//@THEME
 float map(vec3 p){
   vec4 g;vec3 q=loc(p,g);float ty=g.x,s=1e3;
   float cx=ty>9.9&&ty<11.5&&(ty>10.5||q.z>0.)?abs(q.x)-6.:q.x;
@@ -275,6 +283,10 @@ float map(vec3 p){
   if(room(ty)){vec3 m=dm(ty);float zc=AR(ty)?(ty>8.5?-.9:.9):0.,zh=AR(ty)?18.1:17.2;
     a=min(a,bx(q-vec3(0,m.y*.5,zc),vec3(m.z,m.y*.5,zh)));
     a=min(a,bx(q-vec3(0,-1.05,zc),vec3(m.x,1.15,zh)));
+#ifdef THEME
+    if(ty>16.5){if(abs(q.z)<17.4)s=thMap(q,g.y);}
+    else
+#endif
     if(ty>9.9){if(abs(q.z)<17.4)s=extra(q,ty,g.y);}
     else if(ty>7.){s=pil(q,ty);if(MH.x>-9.){float e=length(p-vec3(MD.x,2.,MD.y))-5.6,z;s=min(s,e>1.?e:mduck(dloc(p),MD.w,MH.y,z)*DS);}}
     else if(abs(q.z)<17.4){float ax=abs(q.x);
@@ -424,6 +436,9 @@ void pal(float ty,out vec3 am,out vec3 lp,out vec3 al,out vec3 uw,out vec3 bd,ou
   else if(ty>14.5&&ty<15.5){am=vec3(.42,.39,.42);lp=vec3(1.1,1.02,1.02);uw=vec3(.6,.8,.9);bd=vec3(.90,.36,.46);fg=vec4(.70,.62,.66,.010);dp=vec3(.24,.46,.62);}
   else if(ty>15.5){am=vec3(.16,.15,.24);lp=vec3(.86,.80,1.08);al=vec3(.70,.67,.86);uw=vec3(.30,.36,.66);bd=vec3(.32,.16,.55);fg=vec4(.24,.22,.34,.014);dp=vec3(.05,.08,.22);}
   else if(ty>5.5){am=vec3(.016,.024,.050);lp=vec3(.26,.36,.64);al=vec3(.42,.50,.74);uw=vec3(.22,.32,.6);bd=vec3(.75,.70,.45);fg=vec4(.010,.016,.038,.013);dp=vec3(.004,.012,.04);}
+#ifdef THEME
+  if(ty>16.5)thPal(am,lp,al,uw,bd,fg,dp);
+#endif
   am*=.72;fg.rgb*=.8;if(fract(ty)>.2){am*=.07;lp*=.03;fg.rgb*=.05;dp*=.12;}}
 float shd(vec3 p,vec3 d,float mx){float r=1.,t=.08+.5*fract(h1(gl_FragCoord.xy*.017)+T*7.13);for(int i=0;i<22;i++){float h=map(p+d*t);r=min(r,9.*h/t);t+=clamp(h*1.05,.07,1.1);if(r<.01||t>mx-.5)break;}r=clamp(r,0.,1.);return r*r*(3.-2.*r);}
 vec3 shade(vec3 p,vec3 n0,float t,out float gl){
@@ -442,7 +457,7 @@ vec3 shade(vec3 p,vec3 n0,float t,out float gl){
     if(ty>14.5&&ty<15.5&&ax>3.2&&q.y<.9&&length(p.xz)>0.){vec2 c=floor(q.xz/.86);if(q.y>WL-.35&&extra(q,ty,g.y)<.04&&ax<12.3)mt=7;}
     if(ty>14.5&&ty<15.5&&length(vec3(ax-9.2,q.y-.9,q.z-(g.y-.5)*14.))<1.76)mt=8;
     if(ty>13.5&&ty<14.5){if(q.y>8.4)mt=9;else if(ax>15.9||abs(q.z)>17.1)mt=10;else if(q.y<.03&&n.y>.7&&ax>6.)mt=11;
-      else if(ax>9.2&&q.y>-.05){mt=12;}else if(ax>7.0&&q.y>.1)mt=13;else if(ax>6.6&&q.y>.02)mt=14;}
+      else if(ax>9.45&&q.y>-.05||q.y>2.8&&q.y<3.2&&ax>9.0&&house(vec3(ax-12.2,q.y,q.z-clamp(floor(q.z/11.+.5),-1.,1.)*11.))<.05){mt=12;}else if(ax>7.0&&q.y>.1)mt=13;else if(ax>6.6&&q.y>.02)mt=14;}
     if(ty>4.5&&ty<5.5&&ax>4.9){vec2 c=vec2(clamp(floor(ax/5.5+.5),1.,2.),clamp(floor(q.z/5.5+.5),-3.,3.))*5.5,v=vec2(ax,q.z)-c;if(length(v)<.46){uv=vec2(atan(v.y,v.x)*.43,q.y);sz=.15;}}}
   if(ty>10.5&&ty<11.5)lp=q.x<0.?FA:FB;
   float mz=0.,gs=RS-p.z;vec3 dq=vec3(0);
@@ -475,7 +490,15 @@ vec3 shade(vec3 p,vec3 n0,float t,out float gl){
       al=rf?vec3(.42,.16,.12)*(.8+.3*step(.5,fract(q.y*4.))):hc*(.93+.09*step(.12,fract(q.y*4.)));
       if(a.x>.7&&q.y<3.){vec2 w=vec2(abs(z)-1.75,q.y-1.65);if(b2(w,vec2(.62,.62))<0.){bool fr=min(abs(w.x),abs(w.y))<.035||b2(w,vec2(.55,.55))>0.;al=fr?vec3(.95):vec3(.03,.04,.05);mt=fr?12:15;gl=fr?.3:1.4;}else if(b2(vec2(z,q.y-1.05),vec2(.48,1.05))<0.){al=vec3(.30,.10,.07);if(length(vec2(z-.34,q.y-1.05))<.05)al=vec3(.9,.7,.2);}}}}
   if(mt==2)al=mod(floor(atan(q.z-I.y,q.x-I.x)*.9549+3.),2.)>.5?vec3(.92,.2,.15):vec3(.95);
+  vec3 em=vec3(0);
+#ifdef THEME
+  if(ty>16.5&&hall&&(q.y>-.02||abs(q.x)>m.x+.05))thMat(q,n,wz,g.y,al,gl,em);
+#endif
   float up=n.y*.5+.5;vec3 L=am*(.6+.5*up);
+#ifdef THL
+  if(ty>16.5&&hall)L+=thLight(q,n,p,n0,lp);
+  else
+#endif
   if(!hall){for(int i=0;i<2;i++){float z0=(floor(q.z/6.-.5)+float(i))*6.+3.;vec3 v=vec3(0,1.9,z0)-q;float d2=dot(v,v)+.8;L+=lp*(max(dot(n,v/sqrt(d2)),0.)*2.4+.25)/(d2*.35+.6);}}
   else if(ty>3.5&&ty<4.5){vec3 v=vec3(0,m.y-.3,q.z+clamp(-q.z*.0,-1.,1.))-q;float d2=dot(v,v)+1.;L+=lp*(max(dot(n,v/sqrt(d2)),0.)*1.7+.2)/(d2*.035+.5);}
   else if(ty>13.5&&ty<14.5){vec3 sd=normalize(vec3(.38,.80,.30));float k=max(dot(n,sd),0.);if(gP&&k>.01&&mt!=9)k*=shd(p+n0*.06,vec3(sd.xy,-sd.z),20.);L+=lp*k*1.35;}
@@ -498,6 +521,9 @@ vec3 shade(vec3 p,vec3 n0,float t,out float gl){
   if(!hall){float z0=floor(q.z/6.)*6.+3.;if(q.y>.7&&abs(q.z-z0)<.07+px){c=lp*5.;gl=0.;}}
   else if(n.y<-.7&&q.y>m.y-.06){
     if(ty>13.5&&ty<14.5){}
+#ifdef NOPAN
+    else if(ty>16.5){}
+#endif
     else if(ty<1.5||ty>9.9){vec2 v=abs(q.xz-floor(q.xz/vec2(5,6)+.5)*vec2(5,6));if(max(v.x,v.y)<.62){c=lp*4.6;gl=0.;}}
     else if(ty<4.5){if(ax<.7){c=lp*3.6;gl=0.;}}
     else if(ty<5.5){vec2 i=floor(q.xz/5.5),v=abs(q.xz-(i+.5)*5.5);if(v.x<.62&&v.y<.32){c=lp*4.6*flick((i+.5)*5.5+floor((SA-RS)/36.));gl=0.;}}
@@ -505,7 +531,7 @@ vec3 shade(vec3 p,vec3 n0,float t,out float gl){
     else{if(length(q.xz)<1.5){c=lp*9.;gl=0.;}else{vec2 i=floor(q.xz/.75);float h=h1(i+g.y*31.);if(h>.72&&length(q.xz-(i+.5)*.75)<.035+px){c=vec3(1.4,1.35,1.1)*(.5+.5*sin(T*(1.+h*2.)+h*40.));gl=0.;}}}}
   if(mt==2&&ty>5.5){c=vec3(6.,3.4,1.2);gl=0.;}
   if(mt==9){vec2 w=vec2(q.x,wz)*.16+vec2(T*.012,0.);float k=smoothstep(.42,.72,vn(w)*.6+vn(w*2.3)*.28+vn(w*5.1)*.12);c=mix(vec3(.22,.50,.95),vec3(1.25,1.25,1.2),k)*lp*1.05;vec2 f=abs(fract(vec2(q.x,wz)/2.4)-.5);c*=mix(.72,1.,smoothstep(.0,.012,.5-max(f.x,f.y)));gl=0.;}
-  if(mt==10)c+=al*.28;
+  c+=em;if(em.x+em.y+em.z>1.5)gl*=.3;if(mt==10)c+=al*.28;
   if(mt==15&&h1(floor(vec2(wz/11.,sign(q.x)*3.)))>.5){c+=vec3(1.9,1.25,.55)*(.6+.4*step(.0,1.));}
   if(ty>11.5&&ty<12.5&&!hall&&q.y>.3)c+=al*.30*lp;
   if(ty>9.9&&ty<10.5&&hall&&a.z>.7&&q.y>.2){float e=abs(length(vec2(abs(q.x)-6.,q.y-.2))-3.85);vec3 fc=q.x<0.?FA:FB;if(e<.10){c=fc*6.;gl=0.;}else c+=al*fc*.9/(1.+e*e*1.6);}
@@ -790,11 +816,17 @@ const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShade
 const par=gl.getExtension('KHR_parallel_shader_compile');
 const prog=(v,f,key)=>{const p=gl.createProgram(),a=sh(gl.VERTEX_SHADER,v),b=sh(gl.FRAGMENT_SHADER,f);gl.attachShader(p,a);gl.attachShader(p,b);
   gl.bindAttribLocation(p,0,'P');gl.bindAttribLocation(p,1,'N');gl.bindAttribLocation(p,2,'K');gl.linkProgram(p);const t0=performance.now();let U=null;
-  const fin=()=>{if(U)return U;if(!gl.getProgramParameter(p,gl.LINK_STATUS)){const m=gl.getShaderInfoLog(b)||gl.getShaderInfoLog(a)||gl.getProgramInfoLog(p);console.error(m);die('Видеокарта не смогла собрать сцену.')}
+  const fin=()=>{if(U)return U;if(!gl.getProgramParameter(p,gl.LINK_STATUS)){const m=gl.getShaderInfoLog(b)||gl.getShaderInfoLog(a)||gl.getProgramInfoLog(p);console.error(key,m);if(key&&key[0]==='t'){R0.bad=1;return U={}}die('Видеокарта не смогла собрать сцену.')}
   const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const k=gl.getActiveUniform(p,i).name;u[k.replace('[0]','')]=gl.getUniformLocation(p,k)}return U=u};
-  return{p,t0,key,get u(){return fin()},ready:()=>!!U||!par||gl.getProgramParameter(p,par.COMPLETION_STATUS_KHR)}};
+  const R0={p,t0,key,get u(){return fin()},ready:()=>!!U||!par||gl.getProgramParameter(p,par.COMPLETION_STATUS_KHR)};return R0};
 const FULL='#version 300 es\nvoid main(){gl_Position=vec4(vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.,0,1);}';
 const world=prog(FULL,$('fs').textContent.trim(),'halls');let river=null;
+// у каждого необычного места своя программа; собирается заранее, пока до него далеко
+const THP={},themeProg=t=>THP[t]??=prog(FULL,$('fs').textContent.trim().replace('#version 300 es','#version 300 es\n#define RIDE\n#define THEME\n#define THD vec3('+Themes.T[t].dim.map(v=>v.toFixed(2)).join()+')').replace('//@THEME',()=>Themes.T[t].glsl),'t'+t);
+let curTheme=0,lateSeg=-1; // lateSeg: место не успело собраться, остаётся обычным залом
+function rideProg(){const i=Math.floor(RV_.s/River.SEG);curTheme=0;
+  for(let k=i-2;k<i+13;k++){const t=k<0?0:River.type(k);if(t<17)continue;const p=themeProg(t);if(k<=i+3&&k!==lateSeg&&p.ready()&&(p.u,!p.bad)){curTheme=t;return p}if(k===i||k===i+1)lateSeg=k;break}
+  return river}
 const makeRiver=()=>river??=prog(FULL,$('fs').textContent.trim().replace('#version 300 es','#version 300 es\n#define RIDE'),'river');
 const TONE=`vec3 tone(vec3 c){c*=1.05;c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);c=clamp(c,0.,1.);c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,.90);return pow(c,vec3(.4545));}
 float grain(vec2 p,float t){return fract(sin(dot(p+fract(t)*61.,vec2(12.9898,78.233)))*43758.5453)-.5;}`;
@@ -960,7 +992,7 @@ function land(){const[x,,z]=S.b;
   if(ride&&Math.hypot(x,z)<1.95){ns(300,.1,.2);hint('Поплавок упал на плот. Повернитесь к воде и бросьте дальше.',2400);reelIn()}
   else if(inPool(x,z)){S.b[1]=WL;S.m='wait';S.t=0;S.wait=ride?([8,9].includes(River.type(Math.floor(RV_.s/36)))?rnd(2.2,5):rnd(3,7)):rnd(4,10);{const near=sh5.some(q=>q.l&&Math.hypot(q.x-x,q.z-z)<2.4),dk=ride&&([6,8,9].includes(River.type(Math.floor(RV_.s/36)))||River.dark(Math.floor(RV_.s/36)));
     S.wait=biteWait(S.wait*(near?1-.2*lv('sonar'):1)*(dk?.92**lv('lamp'):1))}S.last=[x,z];S.nib=S.wait-Math.min(rnd(1,2),S.wait*.5);splash(.45);ripple(x,z,.8);S.boss=false;if(ride&&RV_.boss){S.boss=true;S.fish=FISH[22+RV_.boss[4]];S.wait=.9;S.nib=.4}else S.fish=ride?pickRide():pick(zone(x,z),x,z)}
-  else{tn(1900,1500,.05,.15,'triangle');tn(1700,1400,.05,.08,'triangle',.11);hint(floorAt(x,z)===-.75?'Здесь мелко. Ищите тёмный квадрат в центре зала.':'Поплавок стукнул о кафель. Цельтесь в воду.',2200);reelIn()}}
+  else{tn(1900,1500,.05,.15,'triangle');tn(1700,1400,.05,.08,'triangle',.11);hint(floorAt(x,z)===-.75?'Здесь мелко. Ищите тёмный квадрат в центре зала.':ride&&River.type(Math.floor((RV_.s-z)/River.SEG))>13?'Поплавок упал на берег. Цельтесь в воду.':'Поплавок стукнул о кафель. Цельтесь в воду.',2200);reelIn()}}
 function autoCast(){const ok=(x,z)=>{const d=Math.hypot(x-me.x,z-me.z);return inPool(x,z)&&d>1.2&&d<15&&(!ride||Math.hypot(x,z)>2.5)};let[x,z]=S.last;
   for(let k=0;k<30&&!ok(x,z);k++){const a=rnd(0,6.28),d=rnd(3,9);x=me.x+Math.cos(a)*d;z=me.z+Math.sin(a)*d}if(!ok(x,z)){S.t=-1;return}
   const e=eye(),t=.8;S.m='fly';S.t=0;S.b=[e[0],e[1]+.35,e[2]];S.v=[(x-e[0])/t,(WL-e[1]-.35+4.9*t*t)/t,(z-e[2])/t];ns(1600,.3,.07,1.5,3200)}
@@ -1047,7 +1079,8 @@ const RLC=[[1,1.03,1],[1.03,1.03,.96],[.35,.55,.58],[.8,.36,.22],[.72,.86,.8],[.
 const seatA=slot=>SEATS[slot%8]*Math.PI/4+RV_.yaw;
 const seat=slot=>{const a=seatA(slot),x=-Math.sin(a)*1.42,z=Math.cos(a)*1.42;return[x,-.50+RV_.y+z*Math.tan(RV_.tilt),z]}; // место 0 сзади, лицом вперёд
 let rampL=10;const rampAhead=()=>{const i=Math.floor(RV_.s/River.SEG);for(let k=i-1;k<i+2;k++){const d=River.drop(k);if(d){const a=k*River.SEG+d[0]-RV_.s;if(a>-(d[1]-d[0])-12&&a<60){rampL=d[1]-d[0];return a}}}return 99};
-const FISHZ=[0,0,1,2,3,2,1,1,1,1,0,1,1,3,0,3,1];const branchNow=()=>ride?River.branch(Math.floor(RV_.s/River.SEG)):-1;
+const FISHZ=[0,0,1,2,3,2,1,1,1,1,0,1,1,3,0,3,1];for(const t of Themes.ids){const q=Themes.T[t];RLC[t]=q.lc;RFG[t]=q.fog;FISHZ[t]=1}
+const branchNow=()=>ride?River.branch(Math.floor(RV_.s/River.SEG)):-1;
 function pickRide(){const z=FISHZ[River.type(Math.floor(RV_.s/River.SEG))];return pick(Math.random()<.62?4:z)}
 let rush=null;
 function whirlNow(){const R=RV_,i=Math.floor(R.s/River.SEG);let b=null,d=1e9;for(let k=i-1;k<=i+2;k++){const w=River.whirl(k);if(!w||w.i===R.whDone&&R.wk<.02)continue;const X=River.center(w.s)+w.x-R.x,Z=R.s-w.s,q=Math.hypot(X,Z);if(q<d){d=q;b={X,Z,d:q,i:w.i}}}return b}
@@ -1065,7 +1098,7 @@ function rideStep(dt){const R=RV_,i=Math.floor(R.s/River.SEG),ty=River.type(i),d
   R.y=calm?0:Math.sin(T*1.35)*.022+Math.sin(T*2.3+1)*.012+(R.v>4?Math.sin(T*11)*.02:0);
   if(R.out)R.shore=false;if(!R.shore)[me.x,me.y,me.z]=seat(R.slot);eventsStep(dt);dockHud();if(R.out)me.y+=1.5;duckStep(dt);quotaHud(dt);
   if(i!==R.seg){const same=ty===9;R.seg=i;if(!same)$('place').textContent=River.NAMES[ty]+(dkk<1?'. Света нет':'');if(dkk<1&&!torch&&!R.told){R.told=1;hint(touch?'Темно. Включите фонарь кнопкой сверху.':'Темно. F включает фонарь.',4000)}$('place').style.opacity=1;clearTimeout(R.pt);R.pt=setTimeout(()=>$('place').style.opacity=0,3500)}
-  lampK+=(([6,8,9,11].includes(ty)||dkk<1?1+.4*lv('lamp'):ty===2?.55:ty===3?.3:0)-lampK)*Math.min(1,dt*1.5);
+  lampK+=(([6,8,9,11,24,26].includes(ty)||dkk<1?1+.4*lv('lamp'):ty===2?.55:ty===3?.3:[19,20,23].includes(ty)?.35:0)-lampK)*Math.min(1,dt*1.5);
   const mk=(a,b)=>{for(let k=0;k<a.length;k++)a[k]+=(b[k]-a[k])*Math.min(1,dt*1.5)};mk(LCS[4],RLC[ty].map(v=>v*dkk));mk(FOG[4],RFG[ty].map((v,i)=>i<3?v*dkk*.8:v));
   if(ty===11){const c=Math.floor(i/River.STAGE);if(!River.has(c))River.choose(c,R.x<River.knot(i)?-1:1)}
   if(ty===10&&R.fk!==i){R.fk=i;const o=River.opts(Math.floor(i/River.STAGE)),t=k=>`${River.KINDS[k].name}: ${River.KINDS[k].text}`;hint(`Развилка, гребите к нужному проёму. Слева ${t(o[0])}. Справа ${t(o[1])}.`,8000)}
@@ -1110,7 +1143,7 @@ function drawSign(go,V){const R=RV_,q=R.q;if(!q)return;const gate=(Math.floor(R.
 const KCOL=[[1.25,.12,.42],[.12,.85,1.25],[.38,1.15,.32]];
 function rideUniforms(q){{const w=whirlNow();gl.uniform4f(q.WP,w?w.X:0,w?w.Z:0,RV_.wk,0)}{const R=RV_,b=Math.floor(R.s/River.SEG)-2,K=River.STAGE;let g=Math.floor(R.s/River.SEG/K)+1;let op=R.go;if(R.s-(g-1)*K*River.SEG<60&&g>1){g--;op=1}gl.uniform4f(q.GT,(g*K-b)*River.SEG,op*op*(3-2*op),op>.5?1:0,0);const k=R.dk;gl.uniform4f(q.MD,k.x,k.z,k.a,k.o);gl.uniform4f(q.MH,k.m?k.y:-20,k.h||0,0,0)}
   const R=RV_,i=Math.floor(R.s/River.SEG),b=i-2,x0=R.x,a=[],kp=[];let dr=[900,901,0,0],best=1e9;
-  for(let k=b;k<b+6;k++){{const t=River.type(k),kn=River.knot(k)-x0;a.push(t===7?.1:t+(River.dark(k)?.3:0),t===7?.2:River.seed(k),kn,t===11?kn:River.knot(k+1)-x0);kp.push(River.bend(k))}const d=River.drop(k);if(d){const o=(k-b)*River.SEG,m=Math.abs(k*River.SEG+(d[0]+d[1])/2-R.s);if(m<best){best=m;const u=River.ramp(R.s)*d[2],v=River.level(k*River.SEG)-River.level(R.s);dr=[o+d[0],o+d[1],v,v-d[2]]}}}
+  for(let k=b;k<b+6;k++){{const t0=River.type(k),t=t0>16&&t0!==curTheme?0:t0,kn=River.knot(k)-x0;a.push(t===7?.1:t+(River.dark(k)?.3:0),t===7||t!==t0?.2:River.seed(k),kn,t===11?kn:River.knot(k+1)-x0);kp.push(River.bend(k))}const d=River.drop(k);if(d){const o=(k-b)*River.SEG,m=Math.abs(k*River.SEG+(d[0]+d[1])/2-R.s);if(m<best){best=m;const u=River.ramp(R.s)*d[2],v=River.level(k*River.SEG)-River.level(R.s);dr=[o+d[0],o+d[1],v,v-d[2]]}}}
   {const o=River.opts(Math.floor(R.s/River.SEG/River.STAGE));gl.uniform3fv(q.FA,KCOL[o[0]]);gl.uniform3fv(q.FB,KCOL[o[1]])}gl.uniform1fv(q.KP,kp);gl.uniform4fv(q.SG,a);gl.uniform4fv(q.DR,dr);gl.uniform1f(q.RS,R.s-b*River.SEG);gl.uniform1f(q.SA,River.mod(R.s,3600));gl.uniform1f(q.CU,Math.max(-1,curtain()-b*River.SEG))}
 let raftGeo=null;
 const lampGeo=()=>raftLamp??=G_(o=>{ball(o,[0,.665,0],[.062,.075,.062],[1,.58,.20],12)});let raftLamp=null;
@@ -1351,7 +1384,7 @@ function toggleTorch(){torch=!torch;tn(torch?1800:1300,torch?2200:1000,.03,.08,'
 const I=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 function draw(){target();const e=eye(),f=fwd(),r=[Math.cos(me.yaw),0,Math.sin(me.yaw)],u=crs(r,f);
   gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(vao0);
-  gl.bindFramebuffer(gl.FRAMEBUFFER,G.sc.f);gl.viewport(0,0,fw,fh);const wp=ride?river:world;gl.useProgram(wp.p);let q=wp.u;if(ride)rideUniforms(q);const jt=HAL[frameN++&7];gl.uniform2f(q.JT,jt[0]-.5,jt[1]-.5);lights(q,e,f,r);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,G.sc.f);gl.viewport(0,0,fw,fh);const wp=ride?rideProg():world;gl.useProgram(wp.p);let q=wp.u;if(ride)rideUniforms(q);const jt=HAL[frameN++&7];gl.uniform2f(q.JT,jt[0]-.5,jt[1]-.5);lights(q,e,f,r);
   gl.uniform2f(q.R,fw,fh);gl.uniform3fv(q.C,e);gl.uniform3fv(q.RT,r);gl.uniform3fv(q.UP,u);gl.uniform3fv(q.FW,f);gl.uniform1f(q.T,T);gl.uniform1f(q.F,calm?0:1);gl.uniform1f(q.DARK,dark);gl.uniform4fv(q.RP,rip);
   const P7=new Float32Array(32);seen.slice(0,7).forEach((p,i)=>P7.set([p.x,p.y,p.z,1],i*4));if(mon?.ok&&!grab)P7.set([mon.x,mon.y,mon.z,2],28);gl.uniform4fv(q.PL,P7);
   gl.uniform4fv(q.FI,sh5.flatMap(s=>[s.x,s.z,s.a,s.l]));gl.drawArrays(gl.TRIANGLES,0,3);
@@ -1451,7 +1484,7 @@ let pv=0,run=true;
 function loop(n){if(!run)return;requestAnimationFrame(loop);const raw=(n-pv)/1000;pv=n;const dt=cl(raw,0,.05);if(!jr)update(dt);if(hallsUp&&!busy||S.m!=='menu'&&!busy)draw();
   if(raw<.5){acc+=raw;if(++cnt>=40){const a=acc/cnt;if(a>.024)scale=Math.max(.3,scale*.86);else if(a<.0175&&scale<.95)scale=Math.min(1,scale*1.04);acc=cnt=0}}}
 requestAnimationFrame(loop);
-window.game={LT,get tip(){return tipOn},ambience,rampAhead,interact,openShop,aboard,GOODS,get shop(){return shop},whirlNow,seller,get UP(){return UP},set UP(v){UP=v;gadBtns();upBtn()},lv,buy,tree,NP,GT,throwNade,useChum,boom,earn,num,mult,ICON,river:()=>River,get torch(){return torch},set torch(v){torch=v},set lampK(v){lampK=v},resetTAA(){histOk=0},get ride(){return ride},set ride(v){ride=v},RV_,makeRiver,rideStep,peers,get mon(){return mon},set mon(v){mon=v},get grab(){return grab},caughtBy,monGeo,get on(){return on},get seen(){return seen},get dark(){return dark},me,S,FISH,update,draw,press,release,free,floorAt,win,stop(){run=false},set scale(v){scale=v},set dark(v){dark=v}};
+window.game={LT,THP,get theme(){return curTheme},get tip(){return tipOn},ambience,rampAhead,interact,openShop,aboard,GOODS,get shop(){return shop},whirlNow,seller,get UP(){return UP},set UP(v){UP=v;gadBtns();upBtn()},lv,buy,tree,NP,GT,throwNade,useChum,boom,earn,num,mult,ICON,river:()=>River,get torch(){return torch},set torch(v){torch=v},set lampK(v){lampK=v},resetTAA(){histOk=0},get ride(){return ride},set ride(v){ride=v},RV_,makeRiver,rideStep,peers,get mon(){return mon},set mon(v){mon=v},get grab(){return grab},caughtBy,monGeo,get on(){return on},get seen(){return seen},get dark(){return dark},me,S,FISH,update,draw,press,release,free,floorAt,win,stop(){run=false},set scale(v){scale=v},set dark(v){dark=v}};
 }
 </script>
 </body></html>
