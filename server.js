@@ -2,7 +2,7 @@
 // Без зависимостей, нужен только Node.js 18+. Запуск: node server.js
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto = require('crypto');
-const MON = require('./monster.js'), RIV = require('./river.js'), RAFT = require('./raft.js');
+const MON = require('./monster.js'), RIV = require('./river.js'), RAFT = require('./raft.js'), UPG = require('./upgrades.js');
 
 const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 8;   // в одной комнате
@@ -11,14 +11,15 @@ const TICK = 1000 / 15;  // рассылок в секунду
 const MAX_MSG = 2048;    // байт в одном сообщении от игрока
 
 /* ---------- страница ---------- */
-const page = fs.readFileSync(path.join(__dirname, 'index.html')), pageGz = zlib.gzipSync(page), riverJs = fs.readFileSync(path.join(__dirname, 'river.js'));
+const page = fs.readFileSync(path.join(__dirname, 'index.html')), pageGz = zlib.gzipSync(page), riverJs = fs.readFileSync(path.join(__dirname, 'river.js')), upgJs = fs.readFileSync(path.join(__dirname, 'upgrades.js'));
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/' || url === '/index.html') {
     const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
     res.end(gz ? pageGz : page);
-  } else if (url === '/river.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(riverJs); }
+  } else if (url === '/upgrades.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(upgJs); }
+  else if (url === '/river.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(riverJs); }
   else if (url === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); }
   else { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found'); }
 });
@@ -77,10 +78,13 @@ const clean = (v, n, d) => (typeof v === 'string' ? v : '').replace(/[\p{C}\s]+/
 const send = (room, obj, but) => { const b = text(obj); for (const q of room.players) if (q !== but) write(q, b); };
 const names = room => send(room, { t: 'n', p: [...room.players].map(q => [q.id, q.slot, q.name]) });
 
+const ups = u => { const o = {}; if (u && typeof u === 'object') for (const id of UPG.TEAM) { const v = u[id]; if (Number.isInteger(v)) o[id] = Math.max(0, Math.min(UPG.by[id].max, v)); } return o; };
+const newRaft = P => RAFT.create(1 + Math.random() * 900 | 0, Math.max(0, ...P.map(p => (p.up && p.up.chart) || 0)));
 function message(p, j) {
+  if (j.t === 'hi' && !p.room) p.up = ups(j.u);
   if (j.t === 'hi' && !p.room) {
     const ride = j.m === 'ride', key = (ride ? 'ride:' : 'walk:') + clean(j.r, 24, 'main'); let room = rooms.get(key);
-    if (!room) { if (rooms.size >= MAX_ROOMS) { write(p, text({ t: 'full' })); return; } room = { key, players: new Set(), fish: ride ? [makeFish()[1].map((q, i) => ({ ...q, x: i % 2 ? 2.8 : -2.8, z: i * 3 - 6 }))] : makeFish(), k: 0, mon: MON.create(), ride: ride ? RAFT.create(1 + Math.random() * 900 | 0) : null }; rooms.set(key, room); }
+    if (!room) { if (rooms.size >= MAX_ROOMS) { write(p, text({ t: 'full' })); return; } room = { key, players: new Set(), fish: ride ? [makeFish()[1].map((q, i) => ({ ...q, x: i % 2 ? 2.8 : -2.8, z: i * 3 - 6 }))] : makeFish(), k: 0, mon: MON.create(), ride: ride ? newRaft([p]) : null }; rooms.set(key, room); }
     if (room.players.size >= MAX_PLAYERS) { write(p, text({ t: 'full' })); return; }
     const used = new Set([...room.players].map(q => q.slot)); while (used.has(p.slot)) p.slot++;
     p.id = nextId++; p.name = clean(j.n, 16, 'Рыбак ' + (p.slot + 1)); p.room = room; p.safe = Date.now() / 1000 + 12; room.players.add(p);
@@ -90,7 +94,13 @@ function message(p, j) {
   if (!p.room) return;
   // s: x y z yaw pitch режим bx by bz натяжение рыба доКлёва флаги(1 фонарь, 2 съеден)
   if (j.t === 's' && Array.isArray(j.s) && j.s.length === 13 && j.s.every(Number.isFinite)) p.s = j.s.map(v => Math.round(Math.max(-1000, Math.min(1000, v)) * 100) / 100);
-  if (j.t === 'c' && Number.isInteger(j.f) && j.f >= 0 && j.f < 22 && Number.isFinite(j.w)) { if (p.room.ride && !p.out && Date.now() - (p.lastC || 0) > 2500) { p.lastC = Date.now(); p.room.ride.have++; } send(p.room, { t: 'c', id: p.id, f: j.f, w: Math.max(0, Math.min(100, j.w)) }, p); }
+  if (j.t === 'u') p.up = ups(j.u);
+  // улов: f — рыба (-1: сеть, уточки, граната), n — сколько штук
+  if (j.t === 'c' && Number.isInteger(j.f) && j.f >= -1 && j.f < 22 && Number.isFinite(j.w)) {
+    const n = Number.isFinite(j.n) ? Math.max(1, Math.min(1e12, Math.floor(j.n))) : 1;
+    if (Date.now() - (p.lastC || 0) > 150) { p.lastC = Date.now(); if (p.room.ride && !p.out) p.room.ride.have += n; if (j.f >= 0) send(p.room, { t: 'c', id: p.id, f: j.f, n, w: Math.max(0, Math.min(1000, j.w)) }, p); }
+  }
+  if (j.t === 'b' && Number.isFinite(j.x) && Number.isFinite(j.z) && Date.now() - (p.lastB || 0) > 200) { p.lastB = Date.now(); send(p.room, { t: 'b', x: r2(j.x), z: r2(j.z) }, p); if (p.room.ride && RAFT.blast(p.room.ride, j.x, j.z)) send(p.room, { t: 'stun' }); }
   if (j.t === 'p' && p.room.ride && [j.s, j.x, j.d].every(Number.isFinite)) { p.ps = Math.max(-1, Math.min(1, j.s)); p.px = Math.max(-1, Math.min(1, j.x)); p.spin = Math.sign(j.d); p.pt = Date.now() / 1000; }
   if (j.t === 'd' && Date.now() - (p.room.dark || 0) > 9000) { p.room.dark = Date.now(); send(p.room, { t: 'd', id: p.id }, p); }
 }
@@ -135,15 +145,16 @@ setInterval(() => {
     if (room.ride) for (const e of RAFT.step(room.ride, [...room.players].filter(p => p.s), dt, now / 1000)) {
       if (e.t === 'eat') send(room, { t: 'k', id: e.p.id, x: 0, z: 0 });
       if (e.t === 'pass') send(room, { t: 'pass', g: e.g, need: room.ride.need });
+      if (e.t === 'block') send(room, { t: 'block', left: e.left });
       if (e.t === 'over') send(room, { t: 'over', g: e.g });
-      if (e.t === 'run') { room.ride = RAFT.create(1 + Math.random() * 900 | 0); for (const p of room.players) p.out = false; }
+      if (e.t === 'run') { room.ride = newRaft([...room.players]); for (const p of room.players) p.out = false; }
     }
     swim(room, dt);
     const w = { t: 'w', p: [...room.players].filter(p => p.s).map(p => [p.id, ...p.s]) };
     if (room.k++ % 3 === 0) w.f = room.fish.flat().flatMap(q => [r2(q.x), r2(q.z), r2(wrap(q.a))]);
     const alive = [...room.players].filter(p => p.s), hit = room.ride ? null : MON.step(room.mon, alive, dt, now / 1000), m = room.mon;
     if (hit) { send(room, { t: 'k', id: hit.caught.id, x: hit.at[0], z: hit.at[1] }); hit.caught.s[0] = hit.at[0]; hit.caught.s[2] = hit.at[1]; hit.caught.hold = now + 3000; }
-    if (room.ride) { const R = room.ride; w.r = [r2(R.s), Math.round(R.yaw * 1000) / 1000, r2(R.vs), r2(R.om), r2(R.x), r2(R.vx)]; const D = R.duck; w.q = [R.stage, R.have, R.need, R.have >= R.need ? 1 : 0, R.seed]; if (D.m) w.u = [r2(D.x), r2(D.s), r2(D.a), D.m]; const o = [...room.players].filter(p => p.out).map(p => p.id); if (o.length) w.o = o; }
+    if (room.ride) { const R = room.ride; w.r = [r2(R.s), Math.round(R.yaw * 1000) / 1000, r2(R.vs), r2(R.om), r2(R.x), r2(R.vx)]; const D = R.duck; w.q = [R.stage, R.have, R.need, R.have >= R.need ? 1 : 0, R.seed, Math.floor(UPG.quota(Math.max(1, R.n), R.stage + 1, (R.M || {}).brib) * (.5 + .25 * ((R.M || {}).cage || 0)))]; if (D.m) w.u = [r2(D.x), r2(D.s), r2(D.a), D.m]; const o = [...room.players].filter(p => p.out).map(p => p.id); if (o.length) w.o = o; }
     else if (m.m !== MON.HIDE) w.m = [r2(m.x), r2(m.z), r2(wrap(m.a)), m.m, m.tgt ? m.tgt.id : 0];
     send(room, w);
   }
