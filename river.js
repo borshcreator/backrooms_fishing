@@ -35,6 +35,7 @@
     const opts = c => { const a = Math.floor(hash(c, 21) * 3), b = (a + 1 + Math.floor(hash(c, 22) * 2)) % 3; return [a, b]; }; // что слева и что справа
     const ch = c => C[c] || 1, has = c => !!C[c], kind = c => opts(c)[ch(c) > 0 ? 1 : 0];
     function type(i) {
+      if (i === 0 || i === 2) return (hash(1, 33) < .5) === (i === 0) ? 0 : 1; // первые залы простые: они грузятся быстрее всего
       const m = mod(i, STAGE), c = Math.floor(i / STAGE), k = m > 8 && m < 12 ? kind(c) : -1;
       if (m === 1) return 2; if (m === 4) return hash(i, 12) < .5 ? 3 : 12; if (m === 6) return 7; if (m === 7) return 10; if (m === 8) return 11; if (m === 12) return 8; if (m === 13) return 9;
       if (k === 1 && m === 9) return 12; if (k === 1 && m === 10) return 2;
