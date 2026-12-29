@@ -1,6 +1,6 @@
 // Плот: течение, вёсла, столкновения, квоты, ворота и Мать уточек. Считается на сервере.
 'use strict';
-const RIV = require('./river.js'), UPG = require('./upgrades.js');
+const RIV = require('./river.js'), UPG = require('./upgrades.js'), ENC = require('./enc.js');
 const SEG = RIV.SEG, RAD = 1.95, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), cl = (x, a, b) => Math.min(b, Math.max(a, x));
 // общие прокачки: по каждой берётся лучший уровень среди тех, кто на плоту
 const mods = P => { const M = {}; for (const id of UPG.TEAM) { M[id] = 0; for (const p of P) M[id] = Math.max(M[id], (p.up && p.up[id]) || 0); } return M; };
@@ -47,7 +47,9 @@ function step(R, P, dt, now) {
   let ps = 0, px = 0, spin = 0, n = 0;
   for (const p of alive) { if (now - (p.pt || 0) > .6) continue; const l = Math.hypot(p.ps, p.px); if (l > .1) { ps += p.ps / Math.max(1, l); px += p.px / Math.max(1, l); n++; } spin += p.spin || 0; }
   const l = Math.hypot(ps, px), pow = Math.min(2.9, 1.9 + .35 * (n - 1)) * (1 + .1 * M.oars) * (R.soda > 0 ? 1.5 : 1) * (rapid ? .25 : 1); if (l > .05) { const k = pow * Math.min(1, l) / l; ps *= k; px *= k; }
-  let ts = fs + ps, tx = fx + px; if (!I.inA) ts = Math.max(ts, W && wd < 7.5 ? -1.5 : B ? .1 : .45);
+  // энкаунтер тормозит, сносит или держит плот
+  const EF = R.boost ? null : ENC.flow(R); if (EF) { fs *= EF.k; fx += EF.fx; if (EF.hold) { fs = fx = 0; ps *= .1; px *= .1; } }
+  let ts = fs + ps, tx = fx + px; if (!I.inA) ts = Math.max(ts, W && wd < 7.5 ? -1.5 : EF ? (EF.hold ? -.3 : EF.k < .7 ? -.9 : .2) : B ? .1 : .45);
   if (B) ts = Math.min(ts, .6);
   if (R.back > 0) { R.back -= dt; const e = V.center(R.s) - R.x; ts = 0; tx = cl(e * 2, -2.6, 2.6); R.vs *= .8; if (Math.abs(e) < 1) R.back = 0; } // заклинило: снять с мели к середине
   R.soda = Math.max(0, (R.soda || 0) - dt);
@@ -57,6 +59,7 @@ function step(R, P, dt, now) {
   if (ty === 7 && R.docked !== i && f > 5) { const s0 = i * SEG + 18, x0 = c + 1.85; R.vs = cl((s0 - R.s) * .9, -1.5, 2.2); R.vx = cl((x0 - R.x) * .9, -1.2, 1.2);
     if (Math.abs(s0 - R.s) < .2 && Math.abs(x0 - R.x) < .2) { R.dockT = (R.dockT || 0) + dt; R.moor = Math.max(1, Math.ceil(60 - R.dockT)); const ashore = alive.some(p => p.s && p.s[12] & 4); if (R.dockT > 60 || (!ashore && ((R.dockT > 2.5 && l > .3) || R.dockT > 25))) { R.docked = i; R.dockT = 0; R.moor = 0; } } }
   R.s += R.vs * dt; R.x += R.vx * dt;
+  if (EF && EF.stop && R.s > EF.stop) { R.s = EF.stop; R.vs = Math.min(0, R.vs); }
   { const j = Math.floor(R.s / SEG), c0 = Math.floor(j / RIV.STAGE); if (V.type(j) === 11 && !V.has(c0)) { V.choose(c0, R.x < V.knot(j) ? -1 : 1); R.pick = [c0, V.has(c0) && R.x < V.knot(j) ? -1 : 1]; ev.push({ t: 'way', k: V.kind(c0) }); } }
   // столкновения: стены, острова, колонны
   let hit = 0;
@@ -68,15 +71,16 @@ function step(R, P, dt, now) {
   if (I.inA && !I.open) { if (R.s > I.gate - 2.9) { R.s = I.gate - 2.9; R.vs = Math.min(0, R.vs); } if (R.s > I.a0 + 4) R.deep = 1; if (R.deep && R.s < I.a0 + 3) { R.s = I.a0 + 3; R.vs = Math.max(0, R.vs); } }
   R.hit = hit;
   // страховка: если плот упёрся и не движется, а путь открыт, увести его к оси
-  if (R.moor || B || (ty === 7 && R.docked !== i)) R.stuck = 0; else if (!I.inA || I.open) { if (!(R.s <= R.ms + .25)) { R.ms = R.s; R.stuck = 0; } else if (!(W && wd < 7.5) && ps > -.4) { R.stuck += l < .05 ? dt : dt * .4; if (R.stuck > 6) { R.stuck = 0; R.back = 6; } } } else R.stuck = 0;
+  if (R.moor || B || (EF && (EF.hold || EF.stop || EF.k < .7)) || (ty === 7 && R.docked !== i)) R.stuck = 0; else if (!I.inA || I.open) { if (!(R.s <= R.ms + .25)) { R.ms = R.s; R.stuck = 0; } else if (!(W && wd < 7.5) && ps > -.4) { R.stuck += l < .05 ? dt : dt * .4; if (R.stuck > 6) { R.stuck = 0; R.back = 6; } } } else R.stuck = 0;
   R.om += (Math.sin(R.s * .045) * .035 + (rapid ? .4 : 0) + (R.moor ? 0 : cl(spin, -1, 1) * .8) + wspin - R.om) * Math.min(1, dt * 1.4); R.yaw = wrap(R.yaw + R.om * dt);
   // босс на каждом третьем этапе
   if (!R.boss && R.stage % 3 === 0 && R.bossAt !== R.stage && i % RIV.STAGE === 11 && f > 3 && alive.length) { R.bossAt = R.stage; const max = 6 * 1.25 ** Math.min(6, (R.stage - 3) / 3) * alive.length ** .9; R.boss = { hp: max, max, t: 90, k: (R.stage / 3 - 1) % 3, x: R.x, s: R.s + 9, a: 0 }; ev.push({ t: 'boss', k: R.boss.k }); }
   if (R.boss) { const b = R.boss, w = V.type(i) === 8 ? 3 : Math.min(4.2, RIV.DIM[V.type(i)][0] - 1.8), near = f > 22 ? 1.4 : w, q = 90 - b.t; b.t -= dt; const X = V.center(R.s + 6.5) + Math.sin(q * .55) * near, S = R.s + 6.6 + Math.sin(q * .37) * .7; b.a = Math.atan2(X - b.x, S - b.s + .4 * Math.sin(q * .9)); b.x = X; b.s = S;
     if (b.hp <= 0) { R.have += Math.max(2, Math.ceil(R.need * .4)); ev.push({ t: 'bwin', k: b.k }); R.boss = null; } else if (b.t < 0) { ev.push({ t: 'bgone', k: b.k }); R.boss = null; } }
+  for (const e of ENC.step(R, alive, dt, now, l > .3, info(R))) ev.push(e);
   // ворота пройдены
   I = info(R);
-  if (I.k + 1 > R.stage) { const rest = Math.max(0, R.have - R.need); R.stage = I.k + 1; R.deep = 0; R.bites = 0; R.patch = 0; R.anchor = 0; R.boss = null; R.need = Math.max(1, Math.ceil(quota(alive.length, R.stage, M) * (R.permit ? .8 : 1))); R.permitOn = R.permit; R.permit = 0; R.have = Math.min(rest, Math.floor(R.need * (.5 + .25 * M.cage))); R.duck = { x: 0, s: 0, a: 0, m: HIDE, t: 0, wait: 7 + 5 * M.bell }; ev.push({ t: 'pass', g: R.stage - 1 }); }
+  if (I.k + 1 > R.stage) { const rest = Math.max(0, R.have - R.need); R.stage = I.k + 1; R.deep = 0; R.bites = 0; R.patch = 0; R.anchor = 0; R.boss = null; R.enc = null; R.need = Math.max(1, Math.ceil(quota(alive.length, R.stage, M) * (R.permit ? .8 : 1))); R.permitOn = R.permit; R.permit = 0; R.have = Math.min(rest, Math.floor(R.need * (.5 + .25 * M.cage))); R.duck = { x: 0, s: 0, a: 0, m: HIDE, t: 0, wait: 7 + 5 * M.bell }; ev.push({ t: 'pass', g: R.stage - 1 }); }
   if (I.open) for (const p of P) if (p.out) { p.out = false; ev.push({ t: 'back', p }); }
   if (M.vest) for (const p of P) if (p.out && alive.length && (p.outT = (p.outT || 0) + dt) > [0, 40, 28, 18][M.vest]) { p.out = false; ev.push({ t: 'back', p }); }
   if (R.n && R.stage === 1 && R.duck.m === HIDE && !R.belled) { R.belled = 1; R.duck.wait = 7 + 5 * M.bell; }
